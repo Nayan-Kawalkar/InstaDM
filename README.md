@@ -19,7 +19,9 @@ insta-comment-bot/
 ├─ lib/bot.js           ← the flow: comment → opener → follow check → resource
 ├─ lib/instagram.js     ← Instagram Graph API calls
 ├─ public/              ← the dashboard (HTML/CSS/JS, no build step)
-├─ api/auth.js, data.js, media.js  ← dashboard API (password-protected)
+├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
+├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
+├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
 ├─ lib/store.js         ← Upstash Redis storage (automations, stats, activity)
 ├─ config.js            ← fallback rules used until storage is connected
 └─ scripts/test-local.mjs  ← `npm test` simulates the whole flow offline
@@ -46,6 +48,23 @@ Until storage is connected, the bot uses the fallback rules in `config.js` and d
 Preview locally with `npm run local` (http://localhost:3000, uses your `.env`, keeps data in memory).
 
 ---
+
+## Several Instagram accounts
+
+One dashboard and one Meta app can run many accounts. Pick the account in the menu at the top; each has its own reels, auto-DMs, activity and pause switch.
+
+To add one (dashboard → **Accounts**):
+1. It must be a Professional account, with **Connected tools → Allow access to messages** on.
+2. Meta app → **App roles → Instagram Tester** → add it; its owner accepts the invite. (Not needed once the app has Advanced Access through App Review.)
+3. Meta app → API setup → **Add account** → log in as that account → turn on its webhook subscription → **Generate token**.
+4. Paste the token and account ID in **Accounts**.
+
+The account in `IG_USER_ID` / `IG_ACCESS_TOKEN` is always included. Pasting a newer token for it in **Accounts** replaces the one from Vercel, with no redeploy.
+**Copy to another account** (people icon on an auto-DM) makes a switched-off copy; choose that account's reels, then turn it on.
+
+## Claude Code
+
+Dashboard → **Accounts → Give Claude Code access**, then run the command it shows. Claude can then list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on every connected account. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off access** revokes the key at once.
 
 ## Step 1 — Switch to a Professional account
 Instagram app → Settings → Account type and tools → **Switch to professional account** → choose **Creator** (free, reversible).
@@ -123,8 +142,7 @@ Button titles: max 20 characters. Texts: max 640 characters.
 - After the person taps a button or messages you, the bot has 24 hours to message them — that's what the follow prompt / resource use.
 - The follow check uses Instagram's `is_user_follow_business` field. If that check ever errors, `sendResourceIfFollowCheckFails` in `config.js` decides whether to still send the resource (default: yes).
 - If Instagram rejects the button for some reason, the bot falls back to a text DM asking them to reply with the keyword — which triggers the same flow.
-- **Token expires every 60 days.** Refresh it by opening this in your browser (replace the token), then update `IG_ACCESS_TOKEN` in Vercel and redeploy:
-  `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=YOUR_TOKEN`
+- **Tokens expire every 60 days.** Generate a new one in the Meta app and paste it in the dashboard → **Accounts**.
   Set a calendar reminder for every ~50 days.
 - The bot ignores your own comments, replies-to-comments and its own messages, so it won't loop. DMs that don't contain a keyword are left alone for you to answer.
 - Don't make DMs spammy — Instagram can restrict accounts that send lots of identical messages.

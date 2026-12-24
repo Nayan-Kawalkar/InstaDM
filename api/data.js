@@ -2,29 +2,34 @@
 import { isAuthed, json, unauthorized } from "../lib/auth.js";
 import * as store from "../lib/store.js";
 import { getAccount } from "../lib/instagram.js";
+import { getAccounts, matchAccount, publicAccount, saveProfile } from "../lib/accounts.js";
+import { copyForAccount } from "../lib/automations.js";
 
-async function snapshot({ withAccount = false } = {}) {
-  const [automations, settings, stats, activity, account] = await Promise.all([
-    store.getAutomations(),
-    store.getSettings(),
-    store.getStats(),
-    store.getActivity(100),
-    withAccount ? getAccount() : null,
-  ]);
+async function snapshot(acct, { withAccount = false } = {}) {
+  const [automations, settings, stats, activity, account] = acct
+    ? await Promise.all([
+        store.getAutomations(acct.id),
+        store.getSettings(acct.id),
+        store.getStats(acct.id),
+        store.getActivity(acct.id, 100),
+        withAccount ? getAccount(acct) : null,
+      ])
+    : [[], store.DEFAULT_SETTINGS, {}, [], { ok: false, error: "No account added yet" }];
+  // Instagram's picture links expire, so keep the saved profile fresh.
+  if (account?.ok) await saveProfile(acct.id, { username: account.username, name: account.name, picture: account.profile_picture_url });
   return {
+    accountId: acct?.id ?? null,
     automations,
     settings,
     stats,
     activity,
-    ...(withAccount ? { account } : {}),
+    ...(withAccount ? { account, accounts: (await getAccounts()).map(publicAccount) } : {}),
     status: {
       storage: store.storageConfigured(),
-      token: Boolean(process.env.IG_ACCESS_TOKEN),
-      tokenType: (process.env.IG_ACCESS_TOKEN ?? "").startsWith("EAA") ? "facebook" : "instagram",
-      userId: Boolean(process.env.IG_USER_ID),
+      token: Boolean(acct?.token),
+      tokenType: acct?.token?.startsWith("EAA") ? "facebook" : "instagram",
       appSecret: Boolean(process.env.APP_SECRET),
       verifyToken: Boolean(process.env.VERIFY_TOKEN),
-      webhookUrl: "/api/webhook",
     },
   };
 }
@@ -32,7 +37,10 @@ async function snapshot({ withAccount = false } = {}) {
 export async function GET(request) {
   if (!isAuthed(request)) return unauthorized();
   try {
-    return json(await snapshot({ withAccount: true }));
+    // An unknown ID (e.g. an account that was just removed) falls back to the first one.
+    const accounts = await getAccounts();
+    const acct = matchAccount(accounts, new URL(request.url).searchParams.get("account")) ?? accounts[0];
+    return json(await snapshot(acct, { withAccount: true }));
   } catch (e) {
     return json({ error: e.message }, 500);
   }
@@ -43,32 +51,43 @@ export async function POST(request) {
   if (!isAuthed(request)) return unauthorized();
   const body = await request.json().catch(() => ({}));
   try {
+    // Changes must name their account: never write to a guessed one.
+    const accounts = await getAccounts();
+    const acct = matchAccount(accounts, body.account);
+    if (!acct) return json({ error: "That account isn't connected any more. Refresh the page." }, 404);
     switch (body.action) {
       case "saveAutomation":
-        await store.upsertAutomation(body.automation ?? {});
+        await store.upsertAutomation(acct.id, body.automation ?? {});
         break;
       case "deleteAutomation":
-        await store.deleteAutomation(String(body.id ?? ""));
+        await store.deleteAutomation(acct.id, String(body.id ?? ""));
         break;
       case "toggleAutomation": {
-        const list = await store.getAutomations();
+        const list = await store.getAutomations(acct.id);
         const a = list.find((x) => x.id === body.id);
         if (!a) return json({ error: "Automation not found" }, 404);
         a.enabled = Boolean(body.enabled);
         a.updatedAt = new Date().toISOString();
-        await store.saveAutomations(list);
+        await store.saveAutomations(acct.id, list);
+        break;
+      }
+      case "copyAutomation": {
+        const a = (await store.getAutomations(acct.id)).find((x) => x.id === body.id);
+        const targets = [...new Set(body.to ?? [])].map((id) => matchAccount(accounts, id));
+        if (!a || !targets.length || targets.includes(null)) return json({ error: "Automation or account not found" }, 404);
+        for (const t of targets) await store.upsertAutomation(t.id, copyForAccount(a));
         break;
       }
       case "saveSettings":
-        await store.saveSettings(body.settings ?? {});
+        await store.saveSettings(acct.id, body.settings ?? {});
         break;
       case "clearActivity":
-        await store.clearActivity();
+        await store.clearActivity(acct.id);
         break;
       default:
         return json({ error: "Unknown action" }, 400);
     }
-    return json(await snapshot());
+    return json(await snapshot(acct));
   } catch (e) {
     return json({ error: e.message }, 500);
   }

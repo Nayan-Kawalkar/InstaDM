@@ -1,16 +1,20 @@
 // Public, non-sensitive status: is the bot configured, and when did Instagram
 // last deliver an event? Contains no usernames, comments or secrets.
 import { getHeartbeat, storageConfigured, getSettings, getAutomations } from "../lib/store.js";
+import { getAccounts } from "../lib/accounts.js";
 
 export async function GET() {
   const e = process.env;
   let heartbeat = {};
   let active = null;
   let paused = null;
+  let accounts = null;
   try {
     heartbeat = await getHeartbeat();
-    active = (await getAutomations()).filter((a) => a.enabled).length;
-    paused = (await getSettings()).paused;
+    const ids = (await getAccounts()).map((a) => a.id);
+    accounts = ids.length;
+    active = (await Promise.all(ids.map(getAutomations))).flat().filter((a) => a.enabled).length;
+    paused = ids.length > 0 && (await Promise.all(ids.map(getSettings))).every((s) => s.paused);
   } catch (err) {
     heartbeat = { error: err.message };
   }
@@ -25,6 +29,7 @@ export async function GET() {
         dashboardPassword: Boolean(e.DASHBOARD_PASSWORD),
         storage: storageConfigured(),
       },
+      accounts,
       activeAutomations: active,
       paused,
       webhook: heartbeat,

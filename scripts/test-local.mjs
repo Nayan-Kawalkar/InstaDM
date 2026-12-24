@@ -15,12 +15,13 @@ let buttonsRejected = false;
 
 globalThis.fetch = async (url, opts = {}) => {
   const body = opts.body ? JSON.parse(opts.body) : undefined;
-  calls.push({ url, method: opts.method, body });
+  calls.push({ url, method: opts.method, body, auth: opts.headers?.Authorization });
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
 
   if (opts.method === "GET") {
     if (profileApiBroken) return json({ error: { message: "boom" } }, 500);
     const id = new URL(url).pathname.split("/").pop();
+    if (id === "me") return opts.headers.Authorization.includes("BAD") ? json({ error: { message: "bad token" } }, 400) : json({ id: "app-scoped", user_id: "5551", username: "second" });
     return json({ username: `user${id}`, is_user_follow_business: followers.has(id) });
   }
   if (buttonsRejected && body?.message?.attachment) return json({ error: { message: "no templates" } }, 400);
@@ -130,7 +131,7 @@ checkQ("EAA token -> graph.facebook.com", graphBase("EAAxyz").startsWith("https:
 // ---- 9. Dashboard automations: per-reel, all-posts, exclusions ----
 process.env.APP_SECRET = "test-secret";
 const store = await import("../lib/store.js");
-await store.saveAutomations([
+await store.saveAutomations("999", [
   {
     id: "reelA", name: "Reel A", scope: "media", mediaIds: ["m10"],
     trigger: { keywords: ["pdf"] }, opener: { enabled: false }, requireFollow: false,
@@ -167,13 +168,13 @@ reset();
 await tap("7", "GET:allPosts");
 checkQ("tap on all-posts opener delivers message", sent()[0]?.body.message.text === "General stuff");
 
-await store.saveSettings({ paused: true });
+await store.saveSettings("999", { paused: true });
 reset();
 await comment({ id: "c23", text: "pdf", from: { id: "7" }, media: { id: "m10" } });
 checkQ("paused: nothing sent", sent().length === 0);
-await store.saveSettings({ paused: false });
+await store.saveSettings("999", { paused: false });
 
-const acts = await store.getActivity();
+const acts = await store.getActivity("999");
 checkQ("activity log records deliveries", acts.some((a) => a.type === "delivered" && a.automationId === "reelA" && a.ok));
 
 // ---- 10. Dashboard API is password-protected ----
@@ -187,7 +188,7 @@ checkQ("wrong password -> 401", res.status === 401);
 res = await auth.POST(new Request("http://x/api/auth", { method: "POST", body: JSON.stringify({ password: "hunter2" }) }));
 const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0];
 checkQ("right password -> session cookie", res.status === 200 && cookie.startsWith("instadm_session="));
-const authed = (init = {}) => new Request("http://x/api/data", { ...init, headers: { cookie } });
+const authed = (init = {}) => new Request("http://x/api/data", { ...init, body: init.body && JSON.stringify({ account: "999", ...JSON.parse(init.body) }), headers: { cookie } });
 res = await data.GET(authed());
 let body = await res.json();
 checkQ("data API with login lists automations", res.status === 200 && body.automations.length === 2);
@@ -198,6 +199,82 @@ res = await data.POST(authed({ method: "POST", body: JSON.stringify({ action: "d
 checkQ("deleteAutomation removes it", (await res.json()).automations.length === 2);
 res = await data.GET(new Request("http://x/api/data", { headers: { cookie: cookie.replace(/.$/, "0") } }));
 checkQ("tampered cookie -> 401", res.status === 401);
+
+// ---- 11. Several accounts ----
+const accountsApi = await import("../api/accounts.js");
+const accPost = async (b) => {
+  const r = await accountsApi.POST(new Request("http://x/api/accounts", { method: "POST", body: JSON.stringify(b), headers: { cookie } }));
+  return { status: r.status, body: await r.json() };
+};
+const entry = (id, value) => signedPost({ entry: [{ id, changes: [{ field: "comments", value }] }] });
+res = await accountsApi.GET(new Request("http://x/api/accounts"));
+checkQ("accounts API without login -> 401", res.status === 401);
+let acc = await accPost({ action: "add", token: "IGAA-BAD" });
+checkQ("bad token is refused", acc.status === 400 && acc.body.error === "bad token");
+acc = await accPost({ action: "add", token: "IGAA-second" });
+checkQ("add account: ID taken from user_id", acc.body.accounts.some((a) => a.id === "5551" && a.username === "second"));
+checkQ("tokens never reach the browser", !JSON.stringify(acc.body).includes("IGAA-second"));
+checkQ("token is encrypted in storage", !(await store.getShared("accounts")).includes("IGAA-second"));
+checkQ("a new account starts empty; the first keeps its data", (await store.getAutomations("5551")).length === 0 && (await store.getAutomations("999")).length === 2);
+
+res = await data.POST(authed({ method: "POST", body: JSON.stringify({ action: "copyAutomation", id: "reelA", to: ["5551"] }) }));
+let copy = (await store.getAutomations("5551"))[0];
+checkQ("copy to account: off, no reels, own id", res.status === 200 && copy.name === "Reel A" && !copy.enabled && !copy.mediaIds.length && copy.id !== "reelA");
+await store.upsertAutomation("5551", { ...copy, enabled: true, mediaIds: ["m10"], delivery: { message: "From second", resources: [] } });
+
+reset();
+await entry("5551", { id: "c30", text: "pdf", from: { id: "8", username: "bob" }, media: { id: "m10" } });
+s = sent();
+checkQ("event for account 2 uses its own auto-DM, ID and token", s.length === 1 && s[0].body.message.text === "From second" && s[0].url.includes("/5551/messages") && s[0].auth === "Bearer IGAA-second");
+reset();
+await entry("999", { id: "c31", text: "pdf", from: { id: "8", username: "bob" }, media: { id: "m10" } });
+s = sent();
+checkQ("event for account 1 still uses account 1", s[0]?.url.includes("/999/messages") && s[0].auth === "Bearer test-token");
+reset();
+await entry("5551", { id: "c32", text: "pdf", from: { id: "5551" }, media: { id: "m10" } });
+checkQ("account 2 ignores its own comments", sent().length === 0);
+await entry("777", { id: "c33", text: "pdf", from: { id: "8" }, media: { id: "m10" } });
+checkQ("unknown account: nothing sent, and it's reported", sent().length === 0 && (await store.getUnknownAccounts())[0]?.id === "777");
+await store.saveSettings("5551", { paused: true });
+checkQ("pausing one account leaves the other running", !(await store.getSettings("999")).paused);
+await store.saveSettings("5551", { paused: false });
+res = await data.POST(authed({ method: "POST", body: JSON.stringify({ account: "nope", action: "clearActivity" }) }));
+checkQ("change without a valid account -> 404", res.status === 404);
+
+// ---- 12. Claude Code (MCP) ----
+const mcp = await import("../api/mcp.js");
+const rpc = async (method, params, key) => {
+  const r = await mcp.POST(new Request("http://x/api/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), headers: key ? { authorization: `Bearer ${key}` } : {} }));
+  return { status: r.status, body: await r.json() };
+};
+checkQ("MCP without any key set up -> 401", (await rpc("tools/list", {}, "x")).status === 401);
+const { key } = (await accPost({ action: "createClaudeKey" })).body;
+checkQ("MCP wrong key -> 401", (await rpc("tools/list", {}, key + "x")).status === 401 && (await rpc("tools/list")).status === 401);
+checkQ("key is stored only as a hash", !(await store.getShared("claudeKey")).includes(key));
+const init = await rpc("initialize", { protocolVersion: "2025-06-18" }, key);
+checkQ("MCP initialize", init.body.result?.serverInfo.name === "instadm" && init.body.result.protocolVersion === "2025-06-18");
+const tool = async (name, args) => {
+  const r = (await rpc("tools/call", { name, arguments: args }, key)).body.result;
+  return { err: r.isError, text: r.content[0].text, data: r.isError ? null : JSON.parse(r.content[0].text) };
+};
+let t = await tool("list_accounts", {});
+checkQ("Claude sees every account, no tokens", t.data.length === 2 && !t.text.includes("IGAA") && !t.text.includes("test-token"));
+checkQ("Claude must say which account", (await tool("list_auto_dms", {})).err && (await tool("list_auto_dms", { account: "stranger" })).err);
+t = await tool("save_auto_dm", { account: "@second", name: "Kit", reels: ["m50"], keywords: ["KIT"], links: [{ title: "Get it", url: "https://a.example/k" }] });
+const kit = t.data?.saved;
+checkQ("Claude creates an auto-DM", kit?.keywords[0] === "kit" && kit.flow === "tap_to_get" && (await store.getAutomations("5551")).length === 2);
+t = await tool("save_auto_dm", { account: "second", id: kit.id, message: "New text" });
+checkQ("Claude edits one field, the rest stays", t.data.saved.message === "New text" && t.data.saved.links.length === 1 && t.data.saved.reels[0] === "m50");
+checkQ("bad link / long button / unknown field refused", (await tool("save_auto_dm", { account: "second", id: kit.id, links: [{ url: "javascript:alert(1)" }] })).err && (await tool("save_auto_dm", { account: "second", id: kit.id, opening_button: "x".repeat(21) })).err && (await tool("save_auto_dm", { account: "second", id: kit.id, nope: 1 })).err);
+reset();
+t = await tool("reply_to_comment", { account: "second", comment_id: "c30", text: "Thanks!" });
+checkQ("Claude replies to a comment as the right account", t.data?.replied && sent()[0].url.endsWith("/c30/replies") && sent()[0].auth === "Bearer IGAA-second");
+checkQ("IDs can't change the API path", (await tool("reply_to_comment", { account: "second", comment_id: "../me", text: "x" })).err);
+checkQ("Claude's actions are in the activity log", (await store.getActivity("5551")).some((a) => a.type === "claude_reply"));
+await accPost({ action: "revokeClaudeKey" });
+checkQ("revoked key -> 401", (await rpc("tools/list", {}, key)).status === 401);
+acc = await accPost({ action: "remove", id: "5551" });
+checkQ("removed account is gone, its auto-DMs are kept", acc.body.accounts.length === 1 && (await store.getAutomations("5551")).length === 2);
 
 console.log = quiet;
 console.log(failed ? `\n${failed} failed` : "\nAll checks passed");

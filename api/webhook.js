@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { handleComment, handleMessaging } from "../lib/bot.js";
-import { recordWebhook } from "../lib/store.js";
+import { recordWebhook, recordUnknownAccount } from "../lib/store.js";
+import { getAccounts, accountForEntry } from "../lib/accounts.js";
 
 // ---------- GET: Meta verifies your webhook URL once ----------
 export async function GET(request) {
@@ -35,16 +36,30 @@ export async function POST(request) {
     return new Response("Bad JSON", { status: 400 });
   }
 
+  // One Meta app serves every account; entry.id says which one the event is for.
+  let accounts;
+  try {
+    accounts = await getAccounts();
+  } catch (e) {
+    console.error("Could not load accounts:", e.message);
+    return new Response("EVENT_RECEIVED", { status: 200 });
+  }
   const jobs = [];
   const kinds = new Set();
   for (const entry of body.entry ?? []) {
+    const acct = accountForEntry(accounts, entry.id);
+    if (!acct) {
+      console.warn(`Event for Instagram account ${entry.id}, which isn't added in the dashboard`);
+      if (entry.id) jobs.push(recordUnknownAccount(entry.id));
+      continue;
+    }
     for (const change of entry.changes ?? []) {
       kinds.add(change.field === "comments" ? "comment" : "other");
-      if (change.field === "comments") jobs.push(handleComment(change.value));
+      if (change.field === "comments") jobs.push(handleComment(acct, change.value));
     }
     for (const m of entry.messaging ?? []) {
       kinds.add(m.postback ? "postback" : m.message ? "message" : "other");
-      jobs.push(handleMessaging(m));
+      jobs.push(handleMessaging(acct, m));
     }
   }
   await Promise.all([...kinds].map(recordWebhook));

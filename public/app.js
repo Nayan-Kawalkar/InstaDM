@@ -2,12 +2,15 @@
 
 const $app = document.getElementById("app");
 const LIMIT = { button: 20, text: 640, resources: 10 };
-const VIEWS = ["overview", "automations", "reels", "activity", "settings"];
+const VIEWS = ["overview", "automations", "reels", "activity", "accounts", "settings"];
 
 const state = {
   authed: false,
   passwordConfigured: true,
   data: null, // { automations, settings, stats, activity, account, status }
+  accountId: localStorage.getItem("instadm_account"), // the account being managed
+  acc: null, // Accounts page: { accounts, unknown, claude }
+  newKey: "", // Claude key, shown once
   media: [],
   mediaAfter: null,
   mediaState: "idle", // idle | loading | done | error
@@ -26,6 +29,7 @@ const ICON = {
   reels: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M3 8.5h18M8.5 3l2.5 5.5M14.5 3l2.5 5.5M10.5 12.5v5l4.5-2.5z"/>',
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+  accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
@@ -132,7 +136,7 @@ async function api(path, { method = "GET", body } = {}) {
     render();
     throw new Error("Your session expired. Please log in again.");
   }
-  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Something went wrong (${res.status})`), { data });
   return data;
 }
 
@@ -161,20 +165,71 @@ function captionShort(m, n = 40) {
 const mediaTypeLabel = (t) => (t === "REEL" ? "Reel" : t === "CAROUSEL_ALBUM" ? "Carousel" : t === "VIDEO" ? "Video" : "Photo");
 
 async function loadData() {
-  state.data = await api("/api/data");
+  const asked = state.accountId;
+  const data = await api("/api/data" + (asked ? `?account=${encodeURIComponent(asked)}` : ""));
+  if (state.accountId !== asked) return; // switched again while loading
+  state.data = data;
+  state.accountId = data.accountId;
+  if (data.accountId) localStorage.setItem("instadm_account", data.accountId);
+}
+
+// ---------- accounts ----------
+const accounts = () => state.data?.accounts ?? [];
+const accLabel = (a) => (a.username ? "@" + a.username : `Account …${a.id.slice(-4)}`);
+const avatar = (a, size = 32) =>
+  `<span class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px" aria-hidden="true">${esc((a?.username ?? "?")[0].toUpperCase())}${a?.picture ? `<i style="background-image:url('${esc(a.picture)}')"></i>` : ""}</span>`;
+const currentAccount = () => accounts().find((a) => a.id === state.accountId);
+
+async function switchAccount(id) {
+  state.accountId = id;
+  state.media = [];
+  state.mediaAfter = null;
+  state.mediaState = "idle";
+  state.autoFilter = state.reelSearch = "";
+  state.reelFilter = "all";
+  state.data = null;
+  render();
+  await start();
+}
+
+async function loadAccounts() {
+  try {
+    state.acc = await api("/api/accounts");
+  } catch (e) {
+    toast(e.message, true);
+  }
+  if (state.view === "accounts") renderMain();
+}
+
+async function accountAction(body) {
+  const r = await api("/api/accounts", { method: "POST", body });
+  state.acc = r;
+  return r;
+}
+
+function switcherHtml(id) {
+  return `<label class="switcher">${avatar(currentAccount(), 28)}<span class="sr-only">Instagram account</span>
+    <select id="${id}" data-act="switch-account">
+      ${accounts().map((a) => `<option value="${esc(a.id)}" ${a.id === state.accountId ? "selected" : ""}>${esc(accLabel(a))}</option>`).join("")}
+      <option value="+" ${state.accountId ? "" : "selected"}>${accounts().length ? "Manage accounts…" : "Add an account…"}</option>
+    </select></label>`;
 }
 
 async function loadMedia(more = false) {
   if (state.mediaState === "loading") return;
+  const id = state.accountId;
+  if (!id) return;
   state.mediaState = "loading";
   rerenderMediaAreas();
   try {
-    const q = more && state.mediaAfter ? `?after=${encodeURIComponent(state.mediaAfter)}` : "";
-    const r = await api("/api/media" + q);
+    const q = more && state.mediaAfter ? `&after=${encodeURIComponent(state.mediaAfter)}` : "";
+    const r = await api(`/api/media?account=${encodeURIComponent(id)}${q}`);
+    if (state.accountId !== id) return; // switched account while loading
     state.media = more ? [...state.media, ...r.items] : r.items;
     state.mediaAfter = r.after;
     state.mediaState = "done";
   } catch (e) {
+    if (state.accountId !== id) return;
     state.mediaState = "error";
     state.mediaError = e.message;
   }
@@ -192,6 +247,7 @@ const NAV = [
   ["automations", "Auto-DMs", "Auto-DMs"],
   ["reels", "Reels & posts", "Reels"],
   ["activity", "Activity", "Activity"],
+  ["accounts", "Accounts", ""], // on phones: opened from the account menu
   ["settings", "Settings", "Settings"],
 ];
 
@@ -201,21 +257,19 @@ function render() {
     $app.innerHTML = `<div class="boot">Loading your dashboard…</div>`;
     return;
   }
-  const acc = state.data.account;
   $app.innerHTML = `
     <div class="shell">
       <nav class="sidebar" aria-label="Main">${sidebarHtml()}</nav>
       <div class="content">
         <header class="topbar">
-          <div class="brand">${BRAND_MARK}InstaDM</div>
+          ${switcherHtml("sw-top")}
           <span class="grow"></span>
           ${statusPill()}
-          ${acc?.profile_picture_url ? `<img src="${esc(acc.profile_picture_url)}" alt="@${esc(acc.username)}">` : `<span class="avatar-fallback"></span>`}
         </header>
         <main class="main" id="main"></main>
       </div>
       <nav class="tabbar" aria-label="Main">
-        ${NAV.map(([id, , short]) => {
+        ${NAV.filter((n) => n[2]).map(([id, , short]) => {
           const count = id === "automations" ? automations().filter((a) => a.enabled).length : 0;
           return `<button class="tab" data-act="nav" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ""}>
             ${icon(id, 22)}<span>${short}</span>${count ? `<span class="tab-count">${count}</span>` : ""}</button>`;
@@ -233,32 +287,27 @@ const statusPill = () =>
     : `<span class="badge ok"><span class="dot"></span>Running</span>`;
 
 function sidebarHtml() {
-  const acc = state.data.account;
+  const count = { automations: automations().length, accounts: accounts().length };
   return `
     <div class="brand">${BRAND_MARK}InstaDM</div>
+    ${switcherHtml("sw-side")}
     ${NAV.map(
       ([id, label]) => `
       <button class="nav-item" data-act="nav" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ""}>
-        ${icon(id)}${label}${id === "automations" ? `<span class="count">${automations().length}</span>` : ""}
+        ${icon(id)}${label}${id in count ? `<span class="count">${count[id]}</span>` : ""}
       </button>`
     ).join("")}
-    <div class="sidebar-foot">
-      <div>${state.data.settings.paused ? `<span class="badge warn"><span class="dot"></span>Bot paused</span>` : `<span class="badge ok"><span class="dot"></span>Bot running</span>`}</div>
-      <div class="mini-account">
-        ${acc?.profile_picture_url ? `<img src="${esc(acc.profile_picture_url)}" alt="">` : `<span class="avatar-fallback"></span>`}
-        <div class="who">
-          <b>${acc?.ok ? "@" + esc(acc.username) : "Account"}</b>
-          <span>${acc?.ok ? plural(acc.followers_count ?? 0, "follower") : "Not connected"}</span>
-        </div>
-      </div>
-    </div>`;
+    <div class="sidebar-foot"><div>${statusPill()}</div></div>`;
 }
 
 function renderMain() {
   const main = document.getElementById("main");
   if (!main) return;
-  const views = { overview: overviewHtml, automations: automationsHtml, reels: reelsHtml, activity: activityHtml, settings: settingsHtml };
-  main.innerHTML = storageBanner() + views[state.view]();
+  const views = { overview: overviewHtml, automations: automationsHtml, reels: reelsHtml, activity: activityHtml, accounts: accountsHtml, settings: settingsHtml };
+  const needsAccount = !state.accountId && !["accounts", "settings"].includes(state.view);
+  main.innerHTML = storageBanner() + (needsAccount
+    ? `<div class="empty"><h3>Add your first Instagram account</h3><p>Then you can set up auto-DMs for its reels.</p><button class="btn primary" data-act="nav" data-view="accounts">${icon("plus", 16)}Add account</button></div>`
+    : views[state.view]());
 }
 
 function storageBanner() {
@@ -287,7 +336,7 @@ function overviewHtml() {
   const s = state.data.status;
   const acc = state.data.account;
   const checks = [
-    [acc?.ok, "Instagram connected", acc?.ok ? `@${esc(acc.username)} · ${plural(acc.media_count ?? 0, "post")}` : esc(acc?.error ?? "Check your token and IG_USER_ID")],
+    [acc?.ok, acc?.ok ? "Instagram connected" : "Instagram not connected", acc?.ok ? `@${esc(acc.username)} · ${plural(acc.media_count ?? 0, "post")}` : esc(acc?.error ?? "Update the token in Accounts")],
     [s.appSecret && s.verifyToken, "Webhook secured", "Only real Instagram events are accepted"],
     [s.storage, "Storage connected", s.storage ? "Your auto-DMs are saved" : "Changes won't be saved: see the banner above"],
     [active > 0, "Auto-DM switched on", active ? `${active} active` : "Create one to get started"],
@@ -401,6 +450,7 @@ function autoRowHtml(a) {
       <div class="auto-actions">
         <button class="btn sm" data-act="edit" data-id="${a.id}">Edit</button>
         <button class="btn ghost sm icon-btn" data-act="duplicate" data-id="${a.id}" title="Duplicate" aria-label="Duplicate ${esc(a.name)}">${icon("copy", 16)}</button>
+        ${accounts().length > 1 ? `<button class="btn ghost sm icon-btn" data-act="copy-to" data-id="${a.id}" title="Copy to another account" aria-label="Copy ${esc(a.name)} to another account">${icon("accounts", 16)}</button>` : ""}
         <button class="btn ghost sm icon-btn danger" data-act="delete" data-id="${a.id}" title="Delete" aria-label="Delete ${esc(a.name)}">${icon("trash", 16)}</button>
       </div>
     </div>`;
@@ -470,6 +520,10 @@ const FEED = {
   opener: ["send", "Sent the opening DM to", "", "Couldn't send the opening DM to"],
   follow_prompt: ["userplus", "Asked to follow:", "warn", "Couldn't ask to follow:"],
   delivered: ["link", "Delivered links to", "ok", "Couldn't deliver links to"],
+  claude_edit: ["automations", "Claude saved the auto-DM", "", "Claude couldn't save"],
+  claude_delete: ["trash", "Claude deleted the auto-DM", "warn", "Claude couldn't delete"],
+  claude_reply: ["reply", "Claude replied to a comment", "", "Claude couldn't reply to a comment"],
+  claude_dm: ["send", "Claude sent a DM", "", "Claude couldn't send a DM"],
   public_reply: ["reply", "Replied publicly to", "", "Couldn't reply publicly to"],
 };
 
@@ -481,7 +535,7 @@ function feedHtml(rows, compact = false) {
       return `<li class="feed-item">
         <span class="feed-ic ${failed ? "bad" : tone}">${icon(failed ? "alert" : ic, 15)}</span>
         <div class="feed-body">
-          <div>${esc(failed ? failLabel : label)} <b>${e.user ? "@" + esc(e.user) : "someone"}</b></div>
+          <div>${esc(failed ? failLabel : label)} <b>${e.type.startsWith("claude_") ? "" : e.user ? "@" + esc(e.user) : "someone"}</b></div>
           <div class="muted small">${esc(e.automation ?? "")}${e.text && !compact ? ` · commented “${esc(e.text)}”` : ""}</div>
           ${failed ? `<div class="feed-err">${esc(e.error ?? "Unknown error")}</div>` : ""}
         </div>
@@ -499,24 +553,110 @@ function activityHtml() {
     <section class="card">${rows.length ? feedHtml(rows) : `<div class="empty"><h3>No activity yet</h3><p>Comment your keyword on a reel from a second account to try it out.</p></div>`}</section>`;
 }
 
+// ---------- accounts page ----------
+function accountsHtml() {
+  const head = pageHead("Accounts", "Every Instagram account you manage. Each has its own reels, auto-DMs and activity.");
+  if (!state.acc) return head + `<div class="empty">Loading accounts…</div>`;
+  const { accounts: list, unknown, claude } = state.acc;
+  const url = location.origin + "/api/mcp";
+  const cmd = `claude mcp add --transport http --scope user instadm ${url} --header "Authorization: Bearer ${state.newKey}"`;
+  return `${head}
+    <div class="stack" style="max-width:820px">
+      ${unknown.length ? `<div class="banner warn" style="margin:0">${icon("alert")}<div><b>Instagram is sending events for an account that isn't here</b>
+        Account ID ${unknown.map((u) => `<span class="mono">${esc(u.id)}</span> (${timeAgo(u.lastSeen)})`).join(", ")}. Add it below, or check that you entered the right ID.</div></div>` : ""}
+      <section class="card">
+        ${list.length ? list.map((a) => `
+          <div class="acct-row">
+            ${avatar(a, 40)}
+            <div class="acct-main"><h3>${esc(accLabel(a))}</h3>
+              <div class="muted small">${a.active} of ${plural(a.total, "auto-DM")} on${a.paused ? " · paused" : ""}</div>
+              ${a.hasToken ? "" : `<div class="feed-err">Needs a new access token</div>`}</div>
+            <div class="row">
+              ${a.id === state.accountId ? `<span class="badge ok">Managing now</span>` : `<button class="btn sm" data-act="manage" data-id="${esc(a.id)}">Manage</button>`}
+              <button class="btn ghost sm" data-act="new-token" data-id="${esc(a.id)}">Update token</button>
+              ${a.addedAt ? `<button class="btn ghost sm danger" data-act="remove-account" data-id="${esc(a.id)}">Remove</button>` : ""}
+            </div>
+          </div>`).join("") : `<div class="empty">No accounts yet. Add one below.</div>`}
+      </section>
+      <form class="card card-pad stack" id="account-form" method="post">
+        <div><h2>Add an account</h2><div class="muted small">To update a token, paste the new one here. The account is recognised automatically.</div></div>
+        <label class="field"><span>Access token</span><input type="password" name="token" autocomplete="off" required placeholder="IGAA… or EAA…"></label>
+        <label class="field"><span>Account ID <span class="help">the long number under the username in Meta's token window</span></span>
+          <input type="text" name="accountId" inputmode="numeric" autocomplete="off" placeholder="1784…"></label>
+        <p class="errors" id="account-error" role="alert" hidden style="padding-left:14px"></p>
+        <details class="more"><summary>Where do I get the token?</summary>
+          <ol class="steps">
+            <li>The account must be a Professional (Creator or Business) account.</li>
+            <li>In your Meta app, add it under <b>App roles → Instagram Tester</b>. Its owner accepts the invite in Instagram → Settings → Website permissions.</li>
+            <li>On the Instagram <b>API setup</b> page, choose <b>Add account</b>, log in as that account and allow everything.</li>
+            <li>Choose <b>Generate token</b>, then paste the token and the number here.</li>
+          </ol></details>
+        <div><button class="btn primary" type="submit">${icon("plus", 16)}Save account</button></div>
+      </form>
+      <section class="card card-pad stack">
+        <div><h2>Claude Code</h2><div class="muted small">Let Claude Code set up auto-DMs, messages and links, reply to comments and send DMs, on every account here. It never sees your Instagram tokens.</div></div>
+        ${state.newKey ? `<div class="field"><span>Run this once in a terminal <span class="help">shown only now</span></span>
+            <textarea readonly rows="4" class="mono" aria-label="Setup command">${esc(cmd)}</textarea></div>
+            <div><button class="btn primary" data-act="copy" data-text="${esc(cmd)}">${icon("copy", 16)}Copy command</button></div>
+            <p class="muted small" style="margin:0">Then start a new Claude Code session and ask, for example, “list my InstaDM accounts”. Keep the key private: anyone who has it can act on these accounts.</p>`
+          : claude.active ? `<div><span class="badge ok"><span class="dot"></span>Access is on</span> <span class="muted small">${claude.lastUsed ? `Last used ${timeAgo(claude.lastUsed)}` : "Not used yet"}</span></div>` : ""}
+        <div class="row">
+          <button class="btn ${claude.active ? "" : "primary"}" data-act="claude-key">${claude.active ? "Make a new key" : "Give Claude Code access"}</button>
+          ${claude.active ? `<button class="btn ghost danger" data-act="claude-revoke">Turn off access</button>` : ""}
+        </div>
+      </section>
+    </div>`;
+}
+
+// Choose other accounts to copy an auto-DM to. Resolves to a list of IDs, or null.
+function askAccounts(a) {
+  return new Promise((resolve) => {
+    const root = document.getElementById("dialog-root");
+    root.innerHTML = `<div class="dialog-backdrop"><form class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+      <h3 id="dlg-t">Copy “${esc(a.name)}” to…</h3>
+      <p>Copies start switched off. Open each one to choose that account's reels, then turn it on.</p>
+      <div class="stack" style="gap:10px;margin-top:14px;max-height:45vh;overflow:auto">${accounts().filter((x) => x.id !== state.accountId).map((x) => `
+        <label class="check"><input type="checkbox" name="to" value="${esc(x.id)}"><span>${esc(accLabel(x))}</span></label>`).join("")}</div>
+      <div class="dialog-actions"><button class="btn" type="button" data-dlg="0">Cancel</button><button class="btn primary" type="submit">Copy</button></div>
+    </form></div>`;
+    const form = root.querySelector("form");
+    const done = (v) => {
+      root.innerHTML = "";
+      root.onclick = null;
+      document.removeEventListener("keydown", onKey, true);
+      resolve(v);
+    };
+    const onKey = (e) => e.key === "Escape" && done(null);
+    document.addEventListener("keydown", onKey, true);
+    root.onclick = (e) => {
+      if (e.target.closest("[data-dlg]") || e.target.classList.contains("dialog-backdrop")) done(null);
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const to = new FormData(form).getAll("to");
+      if (to.length) done(to);
+    };
+    form.querySelector("input")?.focus();
+  });
+}
+
 // ---------- settings ----------
 function settingsHtml() {
   const st = state.data.settings;
   const s = state.data.status;
   const webhook = location.origin + "/api/webhook";
   return `
-    ${pageHead("Settings", "Switches that apply to every auto-DM, and your connection status.")}
+    ${pageHead("Settings", "Switches for " + (currentAccount() ? esc(accLabel(currentAccount())) : "this account") + ", and your connection status.")}
     <div class="stack" style="max-width:760px">
       <section class="card card-pad stack">
         <h2>Bot</h2>
-        ${switchRow("paused", !st.paused, "Bot is running", "Turn off to pause every auto-DM at once. Comments made while paused are ignored.", true)}
+        ${switchRow("paused", !st.paused, "Bot is running", "Turn off to pause every auto-DM on this account. Comments made while paused are ignored.", true)}
         ${switchRow("sendResourceIfFollowCheckFails", st.sendResourceIfFollowCheckFails, "Still send links if Instagram can't check follows", "Rarely, Instagram's follow check fails. On: send the links anyway. Off: ask them to follow again.")}
       </section>
       <section class="card card-pad stack">
         <h2>Connection</h2>
         <ul class="checklist">
-          ${connRow(s.token, "Access token", s.token ? (s.tokenType === "facebook" ? "Unified login token (EAA…)" : "Instagram login token (IGAA…)") : "IG_ACCESS_TOKEN is missing")}
-          ${connRow(s.userId, "Instagram account ID", s.userId ? "Set" : "IG_USER_ID is missing")}
+          ${connRow(s.token, "Access token", s.token ? (s.tokenType === "facebook" ? "Unified login token (EAA…)" : "Instagram login token (IGAA…)") : "Missing: add it in Accounts")}
           ${connRow(s.appSecret, "App secret", s.appSecret ? "Webhooks are verified" : "APP_SECRET is missing, so webhooks are rejected")}
           ${connRow(s.verifyToken, "Verify token", s.verifyToken ? "Set" : "VERIFY_TOKEN is missing")}
           ${connRow(s.storage, "Storage", s.storage ? "Upstash Redis connected" : "Not connected: changes aren't saved", !s.storage)}
@@ -524,7 +664,8 @@ function settingsHtml() {
         <div class="field"><span>Webhook URL <span class="help">paste into Meta → Configure webhooks</span></span>
           <div class="row" style="flex-wrap:nowrap"><input type="text" readonly value="${esc(webhook)}" class="mono" aria-label="Webhook URL"><button class="btn" data-act="copy" data-text="${esc(webhook)}">${icon("copy", 16)}Copy</button></div>
         </div>
-        <p class="muted small" style="margin:0">Your access token expires about every 60 days. Set a reminder to make a new one in Meta and update it in Vercel.</p>
+        <p class="muted small" style="margin:0">Access tokens expire about every 60 days. Make a new one in Meta, then paste it in <b>Accounts</b>.</p>
+        <div><button class="btn" data-act="nav" data-view="accounts">Manage accounts</button></div>
       </section>
       <section class="card card-pad row">
         <div class="grow"><h2>Session</h2><div class="muted small">You stay logged in for 7 days on this device.</div></div>
@@ -546,7 +687,7 @@ const connRow = (ok, title, sub, warnOnly = false) =>
 function renderLogin() {
   $app.innerHTML = `
     <div class="login">
-      <form class="card" id="login-form">
+      <form class="card" id="login-form" method="post">
         <span class="brand-mark" aria-hidden="true" style="width:44px;height:44px;border-radius:12px">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff"><path d="M3 5h18v11H10l-5 4v-4H3z"/></svg>
         </span>
@@ -891,7 +1032,7 @@ async function saveEditor() {
   btn.disabled = true;
   btn.textContent = "Saving…";
   try {
-    const data = await api("/api/data", { method: "POST", body: { action: "saveAutomation", automation: cleanedDraft(ed.draft) } });
+    const data = await api("/api/data", { method: "POST", body: { account: state.accountId, action: "saveAutomation", automation: cleanedDraft(ed.draft) } });
     Object.assign(state.data, data);
     state.editor = null;
     render();
@@ -906,7 +1047,8 @@ async function saveEditor() {
 // ---------- actions ----------
 async function mutate(body, okMsg) {
   try {
-    const data = await api("/api/data", { method: "POST", body });
+    const data = await api("/api/data", { method: "POST", body: { account: state.accountId, ...body } });
+    if (data.accountId !== state.accountId || !state.data) return; // switched account meanwhile
     Object.assign(state.data, data);
     render();
     if (okMsg) toast(okMsg);
@@ -931,7 +1073,7 @@ document.addEventListener("click", async (ev) => {
     if (ev.target === el) requestCloseEditor();
     return;
   }
-  if (["toggle", "setting", "filter", "kw-input", "reel-search", "picker-search"].includes(act)) return; // handled by change/input
+  if (["toggle", "setting", "filter", "kw-input", "reel-search", "picker-search", "switch-account"].includes(act)) return; // handled by change/input
 
   switch (act) {
     case "nav":
@@ -962,6 +1104,39 @@ document.addEventListener("click", async (ev) => {
       state.editor = null;
       return mutate({ action: "deleteAutomation", id: a.id }, "Auto-DM deleted");
     }
+    case "copy-to": {
+      const a = automations().find((x) => x.id === el.dataset.id);
+      const to = a && (await askAccounts(a));
+      if (to) mutate({ action: "copyAutomation", id: a.id, to }, `Copied to ${plural(to.length, "account")}`);
+      return;
+    }
+    case "manage":
+      go("overview");
+      return switchAccount(el.dataset.id);
+    case "new-token": {
+      const f = document.getElementById("account-form");
+      f.elements.accountId.value = el.dataset.id;
+      f.elements.token.focus();
+      return;
+    }
+    case "remove-account": {
+      const a = state.acc.accounts.find((x) => x.id === el.dataset.id);
+      if (!(await askConfirm({ title: `Remove ${accLabel(a)}?`, body: a.fromEnv ? "The token saved here is removed. The account goes back to the token set in Vercel." : "Its auto-DMs stop working. They are kept, and come back if you add the account again.", confirmLabel: "Remove", danger: true }))) return;
+      try {
+        await accountAction({ action: "remove", id: a.id });
+        await switchAccount(a.id === state.accountId ? null : state.accountId);
+        toast("Account removed");
+      } catch (e) { toast(e.message, true); }
+      return;
+    }
+    case "claude-key":
+      if (state.acc.claude.active && !(await askConfirm({ title: "Make a new key?", body: "The old key stops working straight away.", confirmLabel: "Make new key" }))) return;
+      try { state.newKey = (await accountAction({ action: "createClaudeKey" })).key; } catch (e) { toast(e.message, true); }
+      return renderMain();
+    case "claude-revoke":
+      if (!(await askConfirm({ title: "Turn off Claude Code access?", body: "Its key stops working straight away.", confirmLabel: "Turn off", danger: true }))) return;
+      try { await accountAction({ action: "revokeClaudeKey" }); state.newKey = ""; toast("Access turned off"); } catch (e) { toast(e.message, true); }
+      return renderMain();
     case "refresh":
       try { await loadData(); render(); toast("Up to date"); } catch (e) { toast(e.message, true); }
       return;
@@ -1083,6 +1258,11 @@ document.addEventListener("input", (ev) => {
 
 document.addEventListener("change", async (ev) => {
   const el = ev.target;
+  if (el.dataset.act === "switch-account") {
+    if (el.value !== "+") return switchAccount(el.value);
+    el.value = state.accountId ?? "+";
+    return go("accounts");
+  }
   if (el.dataset.act === "toggle") {
     return mutate({ action: "toggleAutomation", id: el.dataset.id, enabled: el.checked }, el.checked ? "Turned on" : "Turned off");
   }
@@ -1115,6 +1295,25 @@ document.addEventListener("keydown", (ev) => {
 });
 
 document.addEventListener("submit", async (ev) => {
+  if (ev.target.id === "account-form") {
+    ev.preventDefault();
+    const { token, accountId: id } = ev.target.elements;
+    const btn = ev.target.querySelector('[type="submit"]');
+    const err = document.getElementById("account-error");
+    btn.disabled = true;
+    err.hidden = true;
+    try {
+      const { added } = await accountAction({ action: "add", token: token.value, id: id.value });
+      await switchAccount(added.id);
+      toast(`@${added.username} saved`);
+    } catch (e) {
+      err.textContent = e.message;
+      err.hidden = false;
+      btn.disabled = false;
+      if (e.data?.needsId) id.focus();
+    }
+    return;
+  }
   if (ev.target.id !== "login-form") return;
   ev.preventDefault();
   const form = ev.target;
@@ -1138,6 +1337,8 @@ window.addEventListener("hashchange", () => {
   state.view = viewFromHash();
   if (state.data) render();
   if (state.view === "reels" && state.mediaState === "idle") loadMedia();
+  if (state.view === "accounts") loadAccounts();
+  else state.newKey = "";
 });
 
 window.addEventListener("beforeunload", (e) => {
@@ -1154,6 +1355,7 @@ async function start() {
   }
   render();
   loadMedia();
+  if (state.view === "accounts") loadAccounts();
 }
 
 (async function boot() {

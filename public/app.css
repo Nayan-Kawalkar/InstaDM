@@ -63,11 +63,7 @@ a { color: inherit; }
 .nav-item[aria-current="page"] svg { color: var(--accent); }
 .nav-item .count { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
-.mini-account { display: flex; align-items: center; gap: 10px; padding: 8px; }
-.mini-account img, .avatar-fallback { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; }
-.mini-account .who { min-width: 0; }
-.mini-account .who b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mini-account .who span { font-size: 12px; color: var(--muted); }
+.avatar-fallback { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--line); flex: none; }
 
 .content { min-width: 0; display: flex; flex-direction: column; }
 .topbar { display: none; }
@@ -300,6 +296,18 @@ details.more .stack { margin-top: 12px; }
 .comment-preview .avatar-fallback { width: 24px; height: 24px; }
 .comment-preview .reply { margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--line); color: var(--ink-2); }
 
+/* ---------- accounts ---------- */
+.avatar { position: relative; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden; flex: none; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.avatar i { position: absolute; inset: 0; background: center/cover no-repeat; }
+.switcher { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px; }
+.sidebar .switcher { margin-bottom: 14px; }
+.switcher select { min-width: 0; font-weight: 600; text-overflow: ellipsis; }
+.acct-row { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.acct-row:first-child { border-top: 0; }
+.acct-main { flex: 1; min-width: 160px; }
+.acct-main h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.steps { margin: 12px 0 0; padding-left: 20px; color: var(--ink-2); display: grid; gap: 6px; }
+
 /* ---------- dialog ---------- */
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(28, 25, 23, 0.45); z-index: 80; display: grid; place-items: center; padding: 20px; }
 .dialog { width: min(400px, 100%); background: var(--surface); border-radius: 18px; padding: 22px; box-shadow: var(--shadow-lg); }
@@ -344,7 +352,7 @@ details.more .stack { margin-top: 12px; }
     border-bottom: 1px solid var(--line);
   }
   .topbar .brand { padding: 0; font-size: 16px; }
-  .topbar img, .topbar .avatar-fallback { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; }
+  .topbar .switcher { padding: 0; max-width: 62vw; }
   .tabbar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(5, 1fr);
     height: calc(var(--tabbar-h) + var(--safe-b)); padding-bottom: var(--safe-b);

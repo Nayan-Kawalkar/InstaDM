@@ -1,0 +1,53 @@
+// MCP server (Streamable HTTP, stateless) so Claude Code can manage InstaDM.
+// Create the key in the dashboard → Accounts → Claude Code.
+import { json } from "../lib/auth.js";
+import { checkClaudeKey } from "../lib/claude-key.js";
+import { INSTRUCTIONS, runTool, TOOLS } from "../lib/claude-tools.js";
+
+const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+export async function POST(request) {
+  try {
+    if (!(await checkClaudeKey(request))) return json({ error: "Missing or wrong key. Create one in the InstaDM dashboard → Accounts." }, 401);
+  } catch (e) {
+    return json({ error: e.message }, 500);
+  }
+  let msg;
+  try {
+    msg = await request.json();
+  } catch {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid JSON" } }, 400);
+  }
+  if (!msg || Array.isArray(msg) || typeof msg.method !== "string") {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC request" } }, 400);
+  }
+  if (msg.id === undefined) return new Response(null, { status: 202 }); // a notification
+
+  const ok = (result) => json({ jsonrpc: "2.0", id: msg.id, result });
+  const fail = (code, message) => json({ jsonrpc: "2.0", id: msg.id, error: { code, message } });
+  switch (msg.method) {
+    case "initialize": {
+      const asked = msg.params?.protocolVersion;
+      return ok({
+        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1],
+        capabilities: { tools: {} },
+        serverInfo: { name: "instadm", version: "1.0.0" },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case "ping":
+      return ok({});
+    case "tools/list":
+      return ok({ tools: TOOLS.map(({ run, ...t }) => t) });
+    case "tools/call": {
+      const r = await runTool(msg.params?.name, msg.params?.arguments ?? {});
+      return r ? ok(r) : fail(-32602, `Unknown tool: ${msg.params?.name}`);
+    }
+    default:
+      return fail(-32601, `Unknown method: ${msg.method}`);
+  }
+}
+
+// No server-sent stream and no sessions.
+export const GET = () => new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+export const DELETE = GET;
