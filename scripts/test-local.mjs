@@ -276,6 +276,17 @@ checkQ("revoked key -> 401", (await rpc("tools/list", {}, key)).status === 401);
 acc = await accPost({ action: "remove", id: "5551" });
 checkQ("removed account is gone, its auto-DMs are kept", acc.body.accounts.length === 1 && (await store.getAutomations("5551")).length === 2);
 
+// ---- 13. Daily counts ----
+const today = store.dayOf();
+const daily = await store.getDaily("5551");
+const total = await store.getStats("5551");
+const sumOf = (o, f) => Object.values(o).reduce((n, x) => n + (x[f] ?? 0), 0);
+checkQ("daily counts add up to the totals, on today's date", Object.keys(daily).join() === today && sumOf(daily[today], "delivered") === sumOf(total, "delivered") && sumOf(total, "delivered") > 0);
+await store.logActivity("888", { type: "opener", ok: true, automationId: "z", t: "2020-01-01T00:00:00.000Z" });
+await store.logActivity("888", { type: "opener", ok: true, automationId: "z", t: new Date(Date.now() - 3 * 86400_000).toISOString() });
+const old = await store.getDaily("888", 30);
+checkQ("older days come from the activity log, within the range", Object.keys(old).length === 1 && Object.values(old)[0].z.comments === 1);
+
 console.log = quiet;
 console.log(failed ? `\n${failed} failed` : "\nAll checks passed");
 process.exit(failed ? 1 : 0);

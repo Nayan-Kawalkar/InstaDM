@@ -1,5 +1,7 @@
 // InstaDM dashboard — vanilla JS, no build step.
 
+import { lineChart, sparkline } from "/charts.js";
+
 const $app = document.getElementById("app");
 const LIMIT = { button: 20, text: 640, resources: 10 };
 const VIEWS = ["overview", "automations", "reels", "activity", "accounts", "settings"];
@@ -20,6 +22,11 @@ const state = {
   autoFilter: "",
   reelSearch: "",
   reelFilter: "all", // all | with | without
+  range: Number(localStorage.getItem("instadm_range")) || 30, // days shown on the overview
+  autoStatus: "all", // all | on | off
+  autoSort: "newest", // newest | comments | delivered | name
+  actFilter: "all", // all | delivered | follow | failed | claude
+  actSearch: "",
 };
 
 // ---------- icons ----------
@@ -30,6 +37,9 @@ const ICON = {
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>',
   accounts: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>',
@@ -153,11 +163,6 @@ function autosForMedia(id) {
     .sort((x, y) => (x.scope === "media" ? 0 : 1) - (y.scope === "media" ? 0 : 1));
 }
 const statOf = (id, k) => state.data?.stats?.[id]?.[k] ?? 0;
-function totals() {
-  const t = { comments: 0, openers: 0, followPrompts: 0, delivered: 0 };
-  for (const s of Object.values(state.data?.stats ?? {})) for (const k in t) t[k] += s[k] ?? 0;
-  return t;
-}
 function captionShort(m, n = 40) {
   const c = (m?.caption ?? "").replace(/\s+/g, " ").trim();
   return c ? (c.length > n ? c.slice(0, n - 1) + "…" : c) : "No caption";
@@ -251,29 +256,31 @@ const NAV = [
   ["settings", "Settings", "Settings"],
 ];
 
+const isDark = () => document.documentElement.dataset.theme === "dark";
+const COLORS = () => (isDark() ? { comments: "#338ced", delivered: "#e24d8b", quiet: "#8d8896" } : { comments: "#257de0", delivered: "#d6245f", quiet: "#8a8590" });
+
 function render() {
   if (!state.authed) return renderLogin();
   if (!state.data) {
-    $app.innerHTML = `<div class="boot">Loading your dashboard…</div>`;
+    $app.innerHTML = `<div class="boot" role="status">Loading your dashboard…</div>`;
     return;
   }
+  const themeLabel = isDark() ? "Use light mode" : "Use dark mode";
   $app.innerHTML = `
     <div class="shell">
       <nav class="sidebar" aria-label="Main">${sidebarHtml()}</nav>
       <div class="content">
         <header class="topbar">
-          ${switcherHtml("sw-top")}
+          <div class="only-phone">${switcherHtml("sw-top")}</div>
+          <button class="searchbar" data-act="palette" aria-label="Search">${icon("search", 16)}<span>Search or jump to…</span><kbd>${/Mac/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd></button>
           <span class="grow"></span>
-          ${statusPill()}
+          <span id="status-pill">${statusPill()}</span>
+          <button class="btn ghost icon-btn" data-act="theme" aria-label="${themeLabel}" title="${themeLabel}">${icon(isDark() ? "sun" : "moon")}</button>
         </header>
         <main class="main" id="main"></main>
       </div>
       <nav class="tabbar" aria-label="Main">
-        ${NAV.filter((n) => n[2]).map(([id, , short]) => {
-          const count = id === "automations" ? automations().filter((a) => a.enabled).length : 0;
-          return `<button class="tab" data-act="nav" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ""}>
-            ${icon(id, 22)}<span>${short}</span>${count ? `<span class="tab-count">${count}</span>` : ""}</button>`;
-        }).join("")}
+        ${NAV.filter((n) => n[2]).map(([id, , short]) => `<button class="tab" data-act="nav" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ""}>${icon(id, 22)}<span>${short}</span></button>`).join("")}
       </nav>
     </div>
     <div id="editor-root"></div>`;
@@ -281,23 +288,25 @@ function render() {
   renderEditor();
 }
 
-const statusPill = () =>
-  state.data.settings.paused
-    ? `<span class="badge warn"><span class="dot"></span>Paused</span>`
-    : `<span class="badge ok"><span class="dot"></span>Running</span>`;
+function statusPill() {
+  if (!state.accountId) return "";
+  const [tone, label] = !state.data.account?.ok ? ["bad", "Not connected"] : state.data.settings.paused ? ["warn", "Paused"] : ["ok", "Running"];
+  return `<span class="badge ${tone}"><span class="dot"></span>${label}</span>`;
+}
 
 function sidebarHtml() {
   const count = { automations: automations().length, accounts: accounts().length };
+  const item = (id) => {
+    const label = NAV.find((n) => n[0] === id)[1];
+    return `<button class="nav-item" data-act="nav" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ""}>
+      ${icon(id)}${label}${id in count ? `<span class="count">${count[id]}</span>` : ""}</button>`;
+  };
   return `
     <div class="brand">${BRAND_MARK}InstaDM</div>
     ${switcherHtml("sw-side")}
-    ${NAV.map(
-      ([id, label]) => `
-      <button class="nav-item" data-act="nav" data-view="${id}" ${state.view === id ? 'aria-current="page"' : ""}>
-        ${icon(id)}${label}${id in count ? `<span class="count">${count[id]}</span>` : ""}
-      </button>`
-    ).join("")}
-    <div class="sidebar-foot"><div>${statusPill()}</div></div>`;
+    ${["overview", "automations", "reels", "activity"].map(item).join("")}
+    <div class="nav-gap"></div>
+    ${["accounts", "settings"].map(item).join("")}`;
 }
 
 function renderMain() {
@@ -308,6 +317,12 @@ function renderMain() {
   main.innerHTML = storageBanner() + (needsAccount
     ? `<div class="empty"><h3>Add your first Instagram account</h3><p>Then you can set up auto-DMs for its reels.</p><button class="btn primary" data-act="nav" data-view="accounts">${icon("plus", 16)}Add account</button></div>`
     : views[state.view]());
+  const chart = document.getElementById("trend");
+  if (chart) {
+    const { dates, cur } = rangeStats();
+    const c = COLORS();
+    lineChart(chart, { dates, label: "Comments and links delivered per day", series: [{ name: "Comments", color: c.comments, values: cur.comments }, { name: "Links delivered", color: c.delivered, values: cur.delivered }] });
+  }
 }
 
 function storageBanner() {
@@ -329,77 +344,134 @@ function pageHead(title, sub, actions = "") {
 const newBtn = (label = "New auto-DM") => `<button class="btn primary" data-act="new">${icon("plus", 16)}${label}</button>`;
 
 // ---------- overview ----------
-function overviewHtml() {
-  const t = totals();
-  const list = automations();
-  const active = list.filter((a) => a.enabled).length;
-  const s = state.data.status;
-  const acc = state.data.account;
-  const checks = [
-    [acc?.ok, acc?.ok ? "Instagram connected" : "Instagram not connected", acc?.ok ? `@${esc(acc.username)} · ${plural(acc.media_count ?? 0, "post")}` : esc(acc?.error ?? "Update the token in Accounts")],
-    [s.appSecret && s.verifyToken, "Webhook secured", "Only real Instagram events are accepted"],
-    [s.storage, "Storage connected", s.storage ? "Your auto-DMs are saved" : "Changes won't be saved: see the banner above"],
-    [active > 0, "Auto-DM switched on", active ? `${active} active` : "Create one to get started"],
-    [!state.data.settings.paused, "Bot running", state.data.settings.paused ? "Paused in Settings" : "Replying to comments"],
-  ];
-  const recent = state.data.activity.slice(0, 5);
-  const firstName = acc?.name?.split(/[\s|]/)[0];
-  return `
-    ${pageHead(firstName ? `Hi ${esc(firstName)} 👋` : "Overview", "Here's how your auto-DMs are doing.", list.length ? newBtn() : "")}
-    ${list.length ? "" : `
-      <section class="card start">
-        <div>
-          <h2>Set up your first auto-DM</h2>
-          <p class="muted" style="margin:0">It takes about a minute.</p>
-          <ol>
-            <li><span>Pick a reel you want to share something on.</span></li>
-            <li><span>Choose the word people should comment, like <b>link</b>.</span></li>
-            <li><span>Add the links they should get in their DMs.</span></li>
-          </ol>
-        </div>
-        <button class="btn primary" data-act="nav" data-view="reels">${icon("reels", 16)}Choose a reel</button>
-      </section>`}
-    <div class="stats">
-      ${statTile("Comments", t.comments, "matched a keyword")}
-      ${statTile("DMs started", t.openers, "opening message sent")}
-      ${statTile("Asked to follow", t.followPrompts, "weren't following yet")}
-      ${statTile("Links delivered", t.delivered, "resources sent")}
-    </div>
-    <div class="grid-2">
-      <section class="card">
-        <div class="card-head"><h2>Recent activity</h2><button class="btn ghost sm" data-act="nav" data-view="activity">See all</button></div>
-        ${recent.length ? feedHtml(recent, true) : `<div class="empty small">Nothing yet. When someone comments your keyword, it shows up here.</div>`}
-      </section>
-      <section class="card">
-        <div class="card-head"><h2>Setup</h2></div>
-        <div class="card-pad">
-          <ul class="checklist">
-            ${checks.map(([ok, title, sub]) => `<li><span class="ic ${ok ? "ok" : "bad"}" aria-hidden="true">${ok ? "✓" : "!"}</span>
-              <div><b>${title}</b><div class="muted small">${sub}</div></div></li>`).join("")}
-          </ul>
-        </div>
-      </section>
-    </div>`;
+const FIELDS = ["comments", "openers", "followPrompts", "delivered"];
+const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 86400_000).toISOString().slice(0, 10);
+
+// Per-day values for the chosen range, totals, the period before it, and per auto-DM.
+function rangeStats() {
+  const { daily = {}, today } = state.data;
+  const n = state.range;
+  const dates = Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
+  const day = (d, f) => Object.values(daily[d] ?? {}).reduce((sum, x) => sum + (x[f] ?? 0), 0);
+  const total = (ds, f) => ds.reduce((sum, d) => sum + day(d, f), 0);
+  const before = dates.map((d) => addDays(d, -n));
+  const byAuto = {};
+  for (const d of dates) for (const [id, x] of Object.entries(daily[d] ?? {})) for (const f of FIELDS) (byAuto[id] ??= {})[f] = (byAuto[id][f] ?? 0) + (x[f] ?? 0);
+  const each = (fn) => Object.fromEntries(FIELDS.map((f) => [f, fn(f)]));
+  return { dates, byAuto, cur: each((f) => dates.map((d) => day(d, f))), total: each((f) => total(dates, f)), prev: each((f) => total(before, f)) };
 }
 
-const statTile = (label, value, hint) =>
-  `<div class="card stat"><div class="label">${label}</div><div class="value">${fmtNum(value)}</div><div class="hint">${hint}</div></div>`;
+function kpi(label, f, r, color) {
+  const now = r.total[f];
+  const was = r.prev[f];
+  const pct = was ? Math.round(((now - was) / was) * 100) : null;
+  const delta = pct === null ? "" : `<span class="delta ${pct > 0 ? "up" : pct < 0 ? "down" : ""}">${pct > 0 ? "▲" : pct < 0 ? "▼" : ""} ${Math.abs(pct)}%</span> `;
+  return `<div class="kpi"><div class="label">${label}</div><div class="value">${fmtNum(now)}</div>
+    <div class="hint">${delta}${was ? `vs ${fmtNum(was)} before` : `last ${state.range} days`}</div>${sparkline(r.cur[f], color)}</div>`;
+}
+
+function overviewHtml() {
+  const list = automations();
+  const acc = state.data.account;
+  const s = state.data.status;
+  const c = COLORS();
+  const r = rangeStats();
+  const quiet = !r.total.comments && !r.total.delivered;
+  const active = list.filter((a) => a.enabled).length;
+  const checks = [
+    [acc?.ok, acc?.ok ? "Instagram connected" : "Instagram not connected", acc?.ok ? `${plural(acc.followers_count ?? 0, "follower")} · ${plural(acc.media_count ?? 0, "post")}` : "Update the token in Accounts"],
+    [s.appSecret && s.verifyToken, "Webhook secured", "Only real Instagram events are accepted"],
+    [active > 0, "Auto-DMs on", active ? `${active} of ${list.length} switched on` : "Switch one on to start"],
+    [!state.data.settings.paused, state.data.settings.paused ? "Bot paused" : "Bot running", state.data.settings.paused ? "Turn it back on in Settings" : "Replying to comments"],
+  ];
+  const top = list.map((a) => ({ a, n: r.byAuto[a.id] ?? {} })).sort((x, y) => (y.n.comments ?? 0) - (x.n.comments ?? 0) || (y.a.enabled ? 1 : 0) - (x.a.enabled ? 1 : 0)).slice(0, 5);
+  const missed = state.media.filter((m) => m.comments > 0 && !autosForMedia(m.id).some((a) => a.enabled)).sort((x, y) => y.comments - x.comments).slice(0, 4);
+  const range = `<div class="segmented" role="group" aria-label="Date range">${[7, 30, 90].map((n) => `<button data-act="range" data-v="${n}" aria-pressed="${state.range === n}">${n} days</button>`).join("")}</div>`;
+  return `
+    ${pageHead("Overview", acc?.ok ? `How @${esc(acc.username)} is doing.` : "How your auto-DMs are doing.", range + newBtn())}
+    ${acc?.ok ? "" : `<div class="banner bad" role="alert">${icon("alert")}<div class="grow"><b>Instagram isn't connected, so no DMs are being sent</b>${esc(acc?.error ?? "Unknown error")}</div>
+      <button class="btn sm" data-act="nav" data-view="accounts">Fix in Accounts</button></div>`}
+    ${list.length ? "" : `
+      <section class="card start">
+        <div><h2>Set up your first auto-DM</h2>
+          <p class="muted">Pick a reel, choose the word people should comment, and add the links they get.</p></div>
+        <button class="btn primary" data-act="nav" data-view="reels">${icon("reels", 16)}Choose a reel</button>
+      </section>`}
+    <section class="card kpis" aria-label="Totals for the last ${state.range} days">
+      ${kpi("Keyword comments", "comments", r, c.comments)}
+      ${kpi("Opening DMs sent", "openers", r, c.quiet)}
+      ${kpi("Asked to follow", "followPrompts", r, c.quiet)}
+      ${kpi("Links delivered", "delivered", r, c.delivered)}
+    </section>
+    <div class="dash">
+      <section class="card">
+        <div class="card-head"><h2>Comments and deliveries</h2>
+          <div class="legend"><span><i style="background:${c.comments}"></i>Comments</span><span><i style="background:${c.delivered}"></i>Links delivered</span></div></div>
+        ${quiet
+          ? `<div class="empty"><h3>Nothing in the last ${state.range} days</h3><p>When someone comments a keyword on your reels, it shows up here.</p></div>`
+          : `<div class="chart" id="trend"></div>
+             <details class="more chart-table"><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th>Day</th><th>Comments</th><th>Links delivered</th></tr></thead><tbody>
+             ${r.dates.map((d, i) => [d, r.cur.comments[i], r.cur.delivered[i]]).filter((x) => x[1] || x[2]).reverse().map((x) => `<tr><td>${new Date(x[0] + "T12:00:00").toLocaleDateString(undefined, { day: "numeric", month: "short" })}</td><td>${x[1]}</td><td>${x[2]}</td></tr>`).join("")}</tbody></table></div></details>`}
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Health</h2></div>
+        <ul class="checklist card-pad">${checks.map(([ok, title, sub]) => connRow(ok, title, sub)).join("")}</ul>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Top auto-DMs</h2><button class="btn ghost sm" data-act="nav" data-view="automations">See all</button></div>
+        ${top.length ? `<div class="top-list">${top.map(({ a, n }) => `
+          <button class="top-row" data-act="edit" data-id="${a.id}">
+            <span class="state ${a.enabled ? "on" : ""}" title="${a.enabled ? "On" : "Off"}"></span>
+            <span class="top-name"><b>${esc(a.name)}</b><span class="muted small">${a.trigger.keywords.length ? esc(a.trigger.keywords.slice(0, 3).join(", ")) : "Any comment"} · ${scopeSummary(a)}${a.enabled ? "" : " · off"}</span></span>
+            <span class="num"><b>${fmtNum(n.comments)}</b><span>comments</span></span><span class="num"><b>${fmtNum(n.delivered)}</b><span>delivered</span></span>
+          </button>`).join("")}</div>` : `<div class="empty small">Your auto-DMs will be ranked here.</div>`}
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Recent activity</h2><button class="btn ghost sm" data-act="nav" data-view="activity">See all</button></div>
+        ${state.data.activity.length ? feedHtml(state.data.activity.slice(0, 5), true) : `<div class="empty small">Nothing yet.</div>`}
+      </section>
+    </div>
+    ${missed.length ? `
+      <section class="card">
+        <div class="card-head"><div><h2>Reels missing an auto-DM</h2><div class="muted small">Your most commented reels that don't send anything yet</div></div></div>
+        <div class="missed">${missed.map((m) => `
+          <button class="missed-item" data-act="new-for" data-media="${m.id}">
+            <span class="th" style="${m.thumb ? `background-image:url('${esc(m.thumb)}')` : ""}"></span>
+            <span><b>${esc(captionShort(m, 44))}</b><span class="muted small">${plural(m.comments, "comment")}</span><span class="add">${icon("plus", 14)}Add auto-DM</span></span>
+          </button>`).join("")}</div>
+      </section>` : ""}`;
+}
 
 // ---------- automations ----------
+const AUTO_SORT = {
+  newest: ["Newest first", (x, y) => (y.createdAt ?? "").localeCompare(x.createdAt ?? "")],
+  comments: ["Most comments", (x, y) => statOf(y.id, "comments") - statOf(x.id, "comments")],
+  delivered: ["Most delivered", (x, y) => statOf(y.id, "delivered") - statOf(x.id, "delivered")],
+  name: ["Name", (x, y) => x.name.localeCompare(y.name)],
+};
 function automationsHtml() {
-  const q = state.autoFilter.toLowerCase();
+  const q = state.autoFilter.toLowerCase().trim();
   const all = automations();
-  const list = all.filter((a) => !q || a.name.toLowerCase().includes(q) || a.trigger.keywords.some((k) => k.includes(q)));
+  const on = all.filter((a) => a.enabled).length;
+  const list = all
+    .filter((a) => !q || a.name.toLowerCase().includes(q) || a.trigger.keywords.some((k) => k.includes(q)))
+    .filter((a) => state.autoStatus === "all" || a.enabled === (state.autoStatus === "on"))
+    .sort(AUTO_SORT[state.autoSort][1]);
+  const seg = (v, label, n) => `<button data-act="auto-status" data-v="${v}" aria-pressed="${state.autoStatus === v}">${label} <span class="seg-n">${n}</span></button>`;
   return `
     ${pageHead("Auto-DMs", "Each one watches some reels, waits for a keyword, and DMs the links you choose.", newBtn())}
-    ${all.length > 3 ? `<div class="toolbar"><label class="search">${icon("search", 16)}<span class="sr-only">Search auto-DMs</span>
-      <input type="search" placeholder="Search by name or keyword" data-act="filter" value="${esc(state.autoFilter)}"></label></div>` : ""}
+    ${all.length ? `<div class="toolbar">
+      <div class="segmented" role="group" aria-label="Status">${seg("all", "All", all.length)}${seg("on", "On", on)}${seg("off", "Off", all.length - on)}</div>
+      <label class="search">${icon("search", 16)}<span class="sr-only">Search auto-DMs</span>
+        <input type="search" placeholder="Search by name or keyword" data-act="filter" value="${esc(state.autoFilter)}"></label>
+      <label class="sort"><span class="sr-only">Sort by</span><select data-act="auto-sort">${Object.entries(AUTO_SORT).map(([k, [l]]) => `<option value="${k}" ${state.autoSort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    </div>` : ""}
     <section class="card">
       ${
         list.length
-          ? `<div class="auto-list">${list.map(autoRowHtml).join("")}</div>`
+          ? `<div class="auto-list"><div class="auto-row auto-cols" aria-hidden="true"><span>On</span><span>Auto-DM</span><span>All time</span><span></span></div>${list.map(autoRowHtml).join("")}</div>`
           : all.length
-            ? `<div class="empty">No auto-DM matches “${esc(state.autoFilter)}”.</div>`
+            ? `<div class="empty"><h3>No matches</h3><p>Try another word, or show all auto-DMs.</p></div>`
             : `<div class="empty"><h3>No auto-DMs yet</h3><p>Pick a reel and choose what people get when they comment on it.</p>
                <button class="btn primary" data-act="nav" data-view="reels">${icon("reels", 16)}Choose a reel</button></div>`
       }
@@ -545,17 +617,109 @@ function feedHtml(rows, compact = false) {
     .join("")}</ul>`;
 }
 
+const ACT_FILTERS = {
+  all: ["All", () => true],
+  delivered: ["Delivered", (e) => e.type === "delivered" && e.ok],
+  follow: ["Asked to follow", (e) => e.type === "follow_prompt" && e.ok],
+  failed: ["Failed", (e) => e.ok === false],
+  claude: ["Claude", (e) => e.type.startsWith("claude_")],
+};
 function activityHtml() {
-  const rows = state.data.activity;
+  const all = state.data.activity;
+  const q = state.actSearch.toLowerCase().trim().replace(/^@/, "");
+  const rows = all.filter(ACT_FILTERS[state.actFilter][1]).filter((e) => !q || [e.user, e.automation, e.text].some((x) => (x ?? "").toLowerCase().includes(q)));
+  const days = new Map();
+  for (const e of rows) {
+    const k = new Date(e.t).toDateString();
+    days.set(k, [...(days.get(k) ?? []), e]);
+  }
+  const dayName = (k) => (k === new Date().toDateString() ? "Today" : k === new Date(Date.now() - 86400_000).toDateString() ? "Yesterday" : new Date(k).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
   return `
-    ${pageHead("Activity", "Everything the bot did recently. If something failed, Instagram's reason is shown.",
-      `<button class="btn" data-act="refresh">${icon("refresh", 16)}Refresh</button>${rows.length ? `<button class="btn ghost danger" data-act="clear-activity">Clear</button>` : ""}`)}
-    <section class="card">${rows.length ? feedHtml(rows) : `<div class="empty"><h3>No activity yet</h3><p>Comment your keyword on a reel from a second account to try it out.</p></div>`}</section>`;
+    ${pageHead("Activity", "What the bot did, most recent first. If something failed, Instagram's reason is shown.",
+      `<button class="btn" data-act="refresh">${icon("refresh", 16)}Refresh</button>${all.length ? `<button class="btn ghost danger" data-act="clear-activity">Clear</button>` : ""}`)}
+    ${all.length ? `<div class="toolbar">
+      <div class="segmented" role="group" aria-label="Show">${Object.entries(ACT_FILTERS).map(([k, [l, f]]) => `<button data-act="act-filter" data-v="${k}" aria-pressed="${state.actFilter === k}">${l} <span class="seg-n">${all.filter(f).length}</span></button>`).join("")}</div>
+      <label class="search">${icon("search", 16)}<span class="sr-only">Search activity</span><input type="search" placeholder="Search a person or auto-DM" data-act="act-search" value="${esc(state.actSearch)}"></label>
+    </div>` : ""}
+    ${rows.length
+      ? [...days].map(([k, list]) => `<h2 class="day">${dayName(k)}</h2><section class="card">${feedHtml(list)}</section>`).join("")
+      : `<section class="card"><div class="empty">${all.length ? `<h3>No matches</h3><p>Nothing recent fits this filter.</p>` : `<h3>No activity yet</h3><p>Comment your keyword on a reel from a second account to try it out.</p>`}</div></section>`}`;
+}
+
+// ---------- search / jump to (Ctrl+K) ----------
+function openPalette() {
+  if (state.editor || !state.data || document.querySelector(".palette")) return;
+  const run = (fn) => () => { close(); fn(); };
+  const items = [
+    ...NAV.map(([id, label]) => ({ icon: id, label, kind: "Page", go: run(() => go(id)) })),
+    ...(state.accountId ? [{ icon: "plus", label: "New auto-DM", kind: "Action", go: run(() => openEditor(blankAutomation(), true)) }] : []),
+    { icon: isDark() ? "sun" : "moon", label: isDark() ? "Use light mode" : "Use dark mode", kind: "Action", go: run(toggleTheme) },
+    ...automations().map((a) => ({ icon: "automations", label: a.name, more: a.trigger.keywords.join(" "), kind: "Auto-DM", go: run(() => openEditor(clone(a), false)) })),
+    ...accounts().filter((a) => a.id !== state.accountId).map((a) => ({ icon: "accounts", label: `Switch to ${accLabel(a)}`, kind: "Account", go: run(() => switchAccount(a.id)) })),
+    ...state.media.map((m) => ({ icon: "reels", label: captionShort(m, 70), more: m.caption, kind: "Reel", go: run(() => {
+      const own = autosForMedia(m.id).find((a) => a.scope === "media");
+      openEditor(own ? clone(own) : blankAutomation([m.id]), !own);
+    }) })),
+  ];
+  const root = document.getElementById("dialog-root");
+  const prev = document.activeElement;
+  let shown = [];
+  let sel = 0;
+  root.innerHTML = `<div class="dialog-backdrop top"><div class="palette" role="dialog" aria-modal="true" aria-label="Search">
+    <label class="search">${icon("search", 18)}<input type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-label="Search pages, auto-DMs, reels and accounts" placeholder="Search pages, auto-DMs, reels, accounts" autocomplete="off"></label>
+    <ul id="pal-list" role="listbox" aria-label="Results"></ul></div></div>`;
+  const input = root.querySelector("input");
+  const ul = root.querySelector("ul");
+  const mark = () => {
+    [...ul.children].forEach((li, i) => li.setAttribute("aria-selected", i === sel));
+    input.setAttribute("aria-activedescendant", shown.length ? `pal-${sel}` : "");
+    ul.children[sel]?.scrollIntoView({ block: "nearest" });
+  };
+  const draw = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = items.filter((x) => words.every((w) => `${x.label} ${x.more ?? ""} ${x.kind}`.toLowerCase().includes(w))).slice(0, 40);
+    sel = 0;
+    ul.innerHTML = shown.length
+      ? shown.map((x, i) => `<li role="option" id="pal-${i}" data-i="${i}">${icon(x.icon, 17)}<span>${esc(x.label)}</span><small>${x.kind}</small></li>`).join("")
+      : `<li class="none">Nothing found</li>`;
+    mark();
+  };
+  function close() {
+    root.innerHTML = "";
+    root.onclick = null;
+    prev?.focus?.();
+  }
+  input.oninput = draw;
+  input.onkeydown = (e) => {
+    if (e.key === "Escape") close();
+    else if (e.key === "Enter") shown[sel]?.go();
+    else if (e.key === "Tab") return e.preventDefault();
+    else if (e.key.startsWith("Arrow") && shown.length && ["ArrowDown", "ArrowUp"].includes(e.key)) {
+      sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length;
+      mark();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  root.onclick = (e) => {
+    const li = e.target.closest("[data-i]");
+    if (li) shown[li.dataset.i].go();
+    else if (e.target.classList.contains("dialog-backdrop")) close();
+  };
+  draw();
+  input.focus();
+}
+
+function toggleTheme() {
+  const t = isDark() ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("instadm_theme", t);
+  render();
 }
 
 // ---------- accounts page ----------
 function accountsHtml() {
-  const head = pageHead("Accounts", "Every Instagram account you manage. Each has its own reels, auto-DMs and activity.");
+  const head = pageHead("Accounts", "Every Instagram account you manage. Each has its own reels, auto-DMs and activity. Numbers are for the last 30 days.");
   if (!state.acc) return head + `<div class="empty">Loading accounts…</div>`;
   const { accounts: list, unknown, claude } = state.acc;
   const url = location.origin + "/api/mcp";
@@ -571,7 +735,8 @@ function accountsHtml() {
             <div class="acct-main"><h3>${esc(accLabel(a))}</h3>
               <div class="muted small">${a.active} of ${plural(a.total, "auto-DM")} on${a.paused ? " · paused" : ""}</div>
               ${a.hasToken ? "" : `<div class="feed-err">Needs a new access token</div>`}</div>
-            <div class="row">
+            <div class="acct-nums" title="Last 30 days"><span class="num"><b>${fmtNum(a.month.comments)}</b><span>comments</span></span><span class="num"><b>${fmtNum(a.month.delivered)}</b><span>delivered</span></span></div>
+            <div class="row acct-actions">
               ${a.id === state.accountId ? `<span class="badge ok">Managing now</span>` : `<button class="btn sm" data-act="manage" data-id="${esc(a.id)}">Manage</button>`}
               <button class="btn ghost sm" data-act="new-token" data-id="${esc(a.id)}">Update token</button>
               ${a.addedAt ? `<button class="btn ghost sm danger" data-act="remove-account" data-id="${esc(a.id)}">Remove</button>` : ""}
@@ -1073,7 +1238,7 @@ document.addEventListener("click", async (ev) => {
     if (ev.target === el) requestCloseEditor();
     return;
   }
-  if (["toggle", "setting", "filter", "kw-input", "reel-search", "picker-search", "switch-account"].includes(act)) return; // handled by change/input
+  if (["toggle", "setting", "filter", "kw-input", "reel-search", "picker-search", "switch-account", "auto-sort", "act-search"].includes(act)) return; // handled by change/input
 
   switch (act) {
     case "nav":
@@ -1147,6 +1312,20 @@ document.addEventListener("click", async (ev) => {
       return loadMedia();
     case "more-media":
       return loadMedia(true);
+    case "palette":
+      return openPalette();
+    case "theme":
+      return toggleTheme();
+    case "range":
+      state.range = Number(el.dataset.v);
+      localStorage.setItem("instadm_range", state.range);
+      return renderMain();
+    case "auto-status":
+      state.autoStatus = el.dataset.v;
+      return renderMain();
+    case "act-filter":
+      state.actFilter = el.dataset.v;
+      return renderMain();
     case "reel-filter":
       state.reelFilter = el.dataset.v;
       return renderMain();
@@ -1232,6 +1411,10 @@ document.addEventListener("input", (ev) => {
     state.autoFilter = el.value;
     return rerenderKeepingFocus('[data-act="filter"]');
   }
+  if (el.dataset.act === "act-search") {
+    state.actSearch = el.value;
+    return rerenderKeepingFocus('[data-act="act-search"]');
+  }
   if (el.dataset.act === "reel-search") {
     state.reelSearch = el.value;
     return rerenderKeepingFocus('[data-act="reel-search"]');
@@ -1263,6 +1446,10 @@ document.addEventListener("change", async (ev) => {
     el.value = state.accountId ?? "+";
     return go("accounts");
   }
+  if (el.dataset.act === "auto-sort") {
+    state.autoSort = el.value;
+    return renderMain();
+  }
   if (el.dataset.act === "toggle") {
     return mutate({ action: "toggleAutomation", id: el.dataset.id, enabled: el.checked }, el.checked ? "Turned on" : "Turned off");
   }
@@ -1277,6 +1464,10 @@ document.addEventListener("change", async (ev) => {
 });
 
 document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k" && state.authed && !document.querySelector(".dialog")) {
+    ev.preventDefault();
+    return openPalette();
+  }
   if (state.editor && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
     ev.preventDefault();
     return saveEditor();

@@ -2,7 +2,7 @@
 import { isAuthed, json, unauthorized } from "../lib/auth.js";
 import { getAccounts, publicAccount, removeAccount, saveAccount } from "../lib/accounts.js";
 import { identifyToken } from "../lib/instagram.js";
-import { getAutomations, getSettings, getUnknownAccounts, storageConfigured } from "../lib/store.js";
+import { getAutomations, getDaily, getSettings, getUnknownAccounts, storageConfigured } from "../lib/store.js";
 import { claudeKeyInfo, createClaudeKey, revokeClaudeKey } from "../lib/claude-key.js";
 
 async function overview() {
@@ -10,8 +10,10 @@ async function overview() {
   return {
     accounts: await Promise.all(
       accounts.map(async (a) => {
-        const [autos, settings] = await Promise.all([getAutomations(a.id), getSettings(a.id)]);
-        return { ...publicAccount(a), active: autos.filter((x) => x.enabled).length, total: autos.length, paused: settings.paused };
+        const [autos, settings, daily] = await Promise.all([getAutomations(a.id), getSettings(a.id), getDaily(a.id, 30)]);
+        const rows = Object.values(daily).flatMap((d) => Object.values(d));
+        const sum = (k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
+        return { ...publicAccount(a), active: autos.filter((x) => x.enabled).length, total: autos.length, paused: settings.paused, month: { comments: sum("comments"), delivered: sum("delivered") } };
       })
     ),
     unknown: (await getUnknownAccounts()).filter((u) => !accounts.some((a) => a.id === u.id)),

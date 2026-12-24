@@ -6,15 +6,16 @@ import { getAccounts, matchAccount, publicAccount, saveProfile } from "../lib/ac
 import { copyForAccount } from "../lib/automations.js";
 
 async function snapshot(acct, { withAccount = false } = {}) {
-  const [automations, settings, stats, activity, account] = acct
+  const [automations, settings, stats, activity, account, daily] = acct
     ? await Promise.all([
         store.getAutomations(acct.id),
         store.getSettings(acct.id),
         store.getStats(acct.id),
-        store.getActivity(acct.id, 100),
+        store.getActivity(acct.id, 200),
         withAccount ? getAccount(acct) : null,
+        withAccount ? store.getDaily(acct.id) : null,
       ])
-    : [[], store.DEFAULT_SETTINGS, {}, [], { ok: false, error: "No account added yet" }];
+    : [[], store.DEFAULT_SETTINGS, {}, [], { ok: false, error: "No account added yet" }, {}];
   // Instagram's picture links expire, so keep the saved profile fresh.
   if (account?.ok) await saveProfile(acct.id, { username: account.username, name: account.name, picture: account.profile_picture_url });
   return {
@@ -23,7 +24,7 @@ async function snapshot(acct, { withAccount = false } = {}) {
     settings,
     stats,
     activity,
-    ...(withAccount ? { account, accounts: (await getAccounts()).map(publicAccount) } : {}),
+    ...(withAccount ? { account, daily, today: store.dayOf(), accounts: (await getAccounts()).map(publicAccount) } : {}),
     status: {
       storage: store.storageConfigured(),
       token: Boolean(acct?.token),

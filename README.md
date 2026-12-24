@@ -36,7 +36,9 @@ Open your Vercel URL (e.g. `https://instadm-psi.vercel.app`) and log in to manag
 - **Reels & posts**: your reels with thumbnails; give any reel its own auto-DM. Reels without one are left alone.
 - **Automations**: per reel or for all posts (with exclusions), keywords or any comment, random public replies, opening DM + button, followers-only gate, and up to 10 resources sent as link buttons or text. Live phone preview while editing.
 - **Activity**: every DM the bot sent, with Instagram's error message if one failed.
-- **Overview / Settings**: totals, setup checklist, pause-all switch.
+- **Overview**: totals for 7, 30 or 90 days compared with the period before, a daily chart, health checks, top auto-DMs and reels that still need one. Days follow `STATS_TIMEZONE` (default Asia/Kolkata).
+- **Search** (Ctrl+K): jump to any page, auto-DM, reel or account.
+- **Settings**: pause-all switch and connection details. Light/dark mode is the button at the top right.
 
 ### Dashboard setup (one time)
 1. **Password**: Vercel → project → Settings → Environment Variables → add `DASHBOARD_PASSWORD` (anything long; the one in your local `.env` works).
