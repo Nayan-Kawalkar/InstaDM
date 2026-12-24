@@ -1,5 +1,6 @@
 // Local preview of the dashboard + API without Vercel: `npm run local`
-// Reads .env, serves public/, and routes /api/<name> to api/<name>.js.
+// Reads .env, serves the built dashboard (dist/), and routes /api/<name> to api/<name>.js.
+// Run `npm run build` first, or `npm run dev` beside it for live reload.
 // Without Upstash env vars, data is kept in memory (lost on restart).
 import http from "node:http";
 import fs from "node:fs";
@@ -19,7 +20,9 @@ if (fs.existsSync(envFile)) {
 }
 if (!process.env.DASHBOARD_PASSWORD) console.warn("⚠  DASHBOARD_PASSWORD is not set in .env, so you can't log in.");
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon" };
+// Same security headers as production, so problems show up here first.
+const HEADERS = Object.fromEntries(JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8")).headers[0].headers.map((h) => [h.key, h.value]));
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2" };
 
 http
   .createServer(async (req, res) => {
@@ -41,9 +44,9 @@ http
         res.writeHead(response.status, headers);
         return res.end(Buffer.from(await response.arrayBuffer()));
       }
-      let file = path.join(root, "public", url.pathname === "/" ? "index.html" : url.pathname);
-      if (!file.startsWith(path.join(root, "public")) || !fs.existsSync(file)) return send(res, 404, "Not found");
-      res.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
+      let file = path.join(root, "dist", url.pathname === "/" ? "index.html" : url.pathname);
+      if (!file.startsWith(path.join(root, "dist")) || !fs.existsSync(file)) return send(res, 404, "Not found");
+      res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
       fs.createReadStream(file).pipe(res);
     } catch (e) {
       console.error(e);

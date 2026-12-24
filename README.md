@@ -18,7 +18,7 @@ insta-comment-bot/
 ├─ api/webhook.js       ← Vercel endpoint Meta calls (verification + signature check)
 ├─ lib/bot.js           ← the flow: comment → opener → follow check → resource
 ├─ lib/instagram.js     ← Instagram Graph API calls
-├─ public/              ← the dashboard (HTML/CSS/JS, no build step)
+├─ web/                 ← the dashboard (React + TypeScript + Tailwind, built into dist/)
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
 ├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
@@ -47,7 +47,9 @@ Open your Vercel URL (e.g. `https://instadm-psi.vercel.app`) and log in to manag
 
 Until storage is connected, the bot uses the fallback rules in `config.js` and dashboard changes are not saved.
 
-Preview locally with `npm run local` (http://localhost:3000, uses your `.env`, keeps data in memory).
+Preview locally: `npm install`, `npm run build`, then `npm run local` (http://localhost:3000, uses your `.env`, keeps data in memory). For live reload while editing, run `npm run dev` beside it and open the address it prints. Vercel runs the build by itself on every push.
+
+The dashboard is built with the [Windesign](https://design-system-pi-drab.vercel.app) components. Use them instead of making new controls, and take colours from its tokens (`bg-surface`, `text-fg`, …) so light, dark and accent themes keep working. For Claude Code: `claude mcp add windesign -- npx -y @windesign-ds/mcp`.
 
 ---
 

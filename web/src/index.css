@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "@windesign-ds/styles/fonts.css";
+@import "@windesign-ds/styles/tailwind.css";
+@source "../../node_modules/@windesign-ds/react/dist";

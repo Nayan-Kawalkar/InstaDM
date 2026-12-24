@@ -4,11 +4,28 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
-    "test": "node scripts/test-local.mjs",
+    "build": "tsc -p web && vite build web -c web/vite.config.mjs",
+    "dev": "vite web -c web/vite.config.mjs",
     "local": "node scripts/dev-server.mjs",
-    "dev": "vercel dev"
+    "test": "node scripts/test-local.mjs"
+  },
+  "devDependencies": {
+    "@remixicon/react": "4.9.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "@windesign-ds/react": "0.1.1",
+    "@windesign-ds/styles": "0.1.0",
+    "react": "19.3.1",
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
   }
 }

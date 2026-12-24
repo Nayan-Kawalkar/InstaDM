@@ -1,0 +1,61 @@
+export interface Resource { title: string; url: string }
+
+export interface Automation {
+  id: string | null;
+  name: string;
+  enabled: boolean;
+  scope: "media" | "all";
+  mediaIds: string[];
+  excludeMediaIds: string[];
+  trigger: { anyComment: boolean; keywords: string[]; matchMode: "contains" | "word"; dmKeywords: boolean };
+  publicReplies: string[];
+  opener: { enabled: boolean; text: string; button: string };
+  requireFollow: boolean;
+  followPrompt: { text: string; button: string };
+  delivery: { message: string; resources: Resource[]; style: "buttons" | "text" };
+  createdAt?: string | null;
+  updatedAt?: string | null;
+}
+
+export const FIELDS = ["comments", "openers", "followPrompts", "delivered"] as const;
+export type Field = (typeof FIELDS)[number];
+export type Counts = Partial<Record<Field, number>>;
+
+export interface ActivityEvent {
+  t: string;
+  type: string;
+  ok?: boolean;
+  error?: string;
+  user?: string;
+  text?: string;
+  automation?: string;
+  automationId?: string;
+}
+
+export interface Account { id: string; username?: string | null; name?: string | null; picture?: string | null; hasToken?: boolean; fromEnv?: boolean; addedAt?: string | null }
+export interface ManagedAccount extends Account { active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
+
+export interface Settings { paused: boolean; sendResourceIfFollowCheckFails: boolean }
+
+export interface Profile { ok: boolean; error?: string; username?: string; followers_count?: number; media_count?: number; profile_picture_url?: string }
+
+export interface Data {
+  accountId: string | null;
+  automations: Automation[];
+  settings: Settings;
+  stats: Record<string, Counts>;
+  activity: ActivityEvent[];
+  status: { storage: boolean; token: boolean; tokenType: "facebook" | "instagram"; appSecret: boolean; verifyToken: boolean };
+  account: Profile;
+  daily: Record<string, Record<string, Counts>>;
+  today: string;
+  accounts: Account[];
+}
+
+export interface Media { id: string; type: string; caption?: string; thumb?: string | null; permalink: string; timestamp: string; comments: number }
+
+export interface AccountsData {
+  accounts: ManagedAccount[];
+  unknown: { id: string; lastSeen: string }[];
+  claude: { active: boolean; lastUsed?: string | null };
+}
