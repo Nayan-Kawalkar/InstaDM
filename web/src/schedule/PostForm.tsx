@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fromDate, getLocalTimeZone, now as nowIn } from "@internationalized/date";
 import { Alert, Button, Checkbox, DateTimePicker, Dialog, Disclosure, Drawer, Input, ProgressBar, Select, SelectItem, Textarea } from "@windesign-ds/react";
 import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiDeleteBinLine, RiUploadCloud2Line } from "@remixicon/react";
-import { errorText } from "../api";
+import { api, errorText } from "../api";
 import { Segmented } from "../components/common";
 import { useStore } from "../store";
 import { Thumb } from "./Thumb";
@@ -51,7 +51,7 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
   const [d, setD] = useState(start);
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState<"" | "draft" | "schedule">("");
-  const [uploading, setUploading] = useState<{ name: string; percent: number } | null>(null);
+  const [uploading, setUploading] = useState<{ name: string; percent?: number } | null>(null);
   const [over, setOver] = useState(false);
   const [link, setLink] = useState({ url: "", type: "video" as PostFile["type"] });
   const picker = useRef<HTMLInputElement>(null);
@@ -99,10 +99,24 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
     show(failed);
   }
 
-  function addLink() {
+  async function addLink() {
     const url = link.url.trim();
     if (!/^https:\/\/[^\s.]+\.[^\s]+$/i.test(url)) return show(["The link must start with https://"]);
-    set({ files: [...d.files, { url, type: link.type }] });
+    let file: PostFile = { url, type: link.type };
+    if (/^https:\/\/(drive|docs|drive\.usercontent)\.google\.com\//i.test(url)) {
+      setUploading({ name: "Copying from Google Drive" });
+      try {
+        file = (await api<{ file: PostFile }>("/api/import", { body: { account: data.accountId, url, story: d.kind === "story" } })).file;
+      } catch (e) {
+        if (!abort.current.signal.aborted) show([errorText(e)]);
+        return;
+      } finally {
+        setUploading(null);
+      }
+      uploaded.current.push(file.url);
+      if (abort.current.signal.aborted) return discardFiles([file.url]); // the form was closed meanwhile
+    }
+    setD((x) => ({ ...x, files: [...x.files, file] }));
     setLink({ ...link, url: "" });
     show([]);
   }
@@ -175,7 +189,7 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
                 </ul>
               )}
               {uploading ? (
-                <div className="rounded-surface border border-line bg-surface p-4"><ProgressBar label={`Uploading ${uploading.name}`} value={uploading.percent} /></div>
+                <div className="rounded-surface border border-line bg-surface p-4"><ProgressBar label={uploading.percent === undefined ? uploading.name : `Uploading ${uploading.name}`} value={uploading.percent} hint={uploading.percent === undefined ? "Large videos can take a few minutes. Keep this page open." : undefined} /></div>
               ) : uploads && !full && (
                 <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}
                   className={`flex flex-col items-center gap-3 rounded-surface border border-dashed p-6 text-center ${over ? "border-accent-600 bg-surface-hover" : "border-line-control bg-surface"}`}>
@@ -186,14 +200,14 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
                 </div>
               )}
               {!full && !uploading && (
-                <Disclosure title="Use a link instead" className="border-b-0" defaultExpanded={!uploads}>
+                <Disclosure title="Use a Google Drive or other link" className="border-b-0" defaultExpanded={!uploads || Boolean(link.url)}>
                   <div className="flex flex-col gap-3">
                     <Segmented label="Link type" value={link.type} onChange={(type) => setLink({ ...link, type })} options={[{ id: "video", label: "Video" }, { id: "image", label: "Photo (JPG)" }]} />
                     <div className="flex items-end gap-2">
-                      <Input label="Direct link to the file" type="url" placeholder="https://…/video.mp4" className="min-w-0 flex-1" value={link.url} onChange={(url) => setLink({ ...link, url })} />
+                      <Input label="Google Drive link, or direct link to the file" type="url" placeholder="https://drive.google.com/file/d/…" className="min-w-0 flex-1" value={link.url} onChange={(url) => setLink({ ...link, url })} />
                       <Button variant="secondary" isDisabled={!link.url.trim()} onPress={addLink}>Add</Button>
                     </div>
-                    <p className="text-body-sm text-fg-secondary">It must open the file itself, for anyone, until it's posted. Google Drive share links don't work.</p>
+                    <p className="text-body-sm text-fg-secondary">In Google Drive, set the file to “Anyone with the link” first. Any other link must open the file itself, and keep working until it's posted.</p>
                   </div>
                 </Disclosure>
               )}

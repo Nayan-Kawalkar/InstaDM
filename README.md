@@ -21,7 +21,7 @@ insta-comment-bot/
 ├─ web/                 ← the dashboard (React + TypeScript + Tailwind, built into dist/)
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
 ├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
-├─ lib/posts.js, api/schedule*.js, api/upload.js  ← scheduled posts
+├─ lib/posts.js, api/schedule*.js, api/upload.js, api/import.js, lib/drive.js  ← scheduled posts
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
 ├─ lib/store.js         ← Upstash Redis storage (automations, stats, activity)
 ├─ config.js            ← fallback rules used until storage is connected
@@ -76,7 +76,7 @@ Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), sever
 
 Set up once:
 
-1. **File storage:** Vercel → your project → **Storage → Create → Blob**, with **Public** access and the read-write token (`BLOB_READ_WRITE_TOKEN`), then redeploy. Without it you can still schedule files by public link. Files are deleted once they're posted.
+1. **File storage:** Vercel → your project → **Storage → Create → Blob**, with **Public** access and the read-write token (`BLOB_READ_WRITE_TOKEN`), then redeploy. Without it you can only schedule files by direct public link. Google Drive share links ("Anyone with the link") also need it: Drive blocks services like Instagram, so InstaDM copies the file first. Files are deleted once they're posted.
 2. **Permission:** each account's token needs content publishing (`instagram_business_content_publish`, or `instagram_content_publish` for Facebook-login tokens). Make a new token with it and update it in **Accounts**.
 
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.

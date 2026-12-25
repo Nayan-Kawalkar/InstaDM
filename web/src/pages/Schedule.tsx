@@ -113,7 +113,7 @@ export default function Schedule() {
       {error && <Alert tone="danger" title="Couldn't load your schedule" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {info && !info.uploads && (
         <Alert tone="warning" title="Connect file storage to upload photos and videos">
-          {data.owner ? "In Vercel, open your project, then Storage → Create → Blob. Choose Public access and add the read-write token, then redeploy. Until then you can use links to files." : "Ask the owner of this InstaDM to connect it. Until then you can use links to files."}
+          {data.owner ? "In Vercel, open your project, then Storage → Create → Blob. Choose Public access and add the read-write token, then redeploy. Until then you can only use direct links to files, not Google Drive." : "Ask the owner of this InstaDM to connect it. Until then you can only use direct links to files, not Google Drive."}
         </Alert>
       )}
       {timerLate && inTab("upcoming").length > 0 && (

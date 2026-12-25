@@ -22,6 +22,9 @@
     },
     "api/schedule.js": {
       "maxDuration": 60
+    },
+    "api/import.js": {
+      "maxDuration": 300
     }
   },
   "schedules": {

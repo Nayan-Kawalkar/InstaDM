@@ -180,5 +180,49 @@ process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store123_secret";
 const upload = (pathname, acct) => up.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie }, body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname, clientPayload: acct, multipart: false } }) })).then((x) => x.status);
 check("uploads only go to the account's own folder", (await upload("posts/5551/a.mp4", "5551")) === 200 && (await upload("posts/999/a.mp4", "5551")) === 400 && (await upload("posts/999/a.mp4", "999")) === 400 && (await upload("posts/5551/../999/a.mp4", "5551")) === 400);
 
+// ---- Google Drive links ----
+const { driveDownload } = await import("../lib/drive.js"), imp = await import("../api/import.js");
+const ID = "1AbCdEfGhIjKlMnOp_-9";
+check("every kind of Drive link is understood", [`https://drive.google.com/file/d/${ID}/view?usp=sharing`, `https://drive.google.com/open?id=${ID}`, `https://drive.google.com/uc?export=download&id=${ID}`, `https://drive.google.com/file/u/1/d/${ID}/edit`].every((l) => driveDownload(l)?.includes("id=" + ID)) && !driveDownload(`https://drive.google.com/drive/folders/${ID}`) && driveDownload(`https://drive.google.com/file/d/${ID}/view?resourcekey=0-ab`).includes("resourcekey=0-ab"));
+check("a raw Drive link can't be scheduled", /Google Drive/.test(err({ files: [{ url: `https://drive.google.com/file/d/${ID}/view`, type: "video" }] })));
+let drive, stored = [];
+const igFetch = globalThis.fetch;
+globalThis.fetch = async (url, o = {}) => {
+  const u = String(url);
+  if (u.startsWith("https://drive.usercontent.google.com/")) return drive();
+  if (u.startsWith("https://vercel.com/api/blob")) {
+    const bytes = Buffer.from(await new Response(o.body).arrayBuffer()), path = new URL(u).searchParams.get("pathname");
+    stored.push({ path, bytes, headers: new Headers(o.headers) });
+    return Response.json({ url: "https://store123.public.blob.vercel-storage.com/" + path, downloadUrl: "x", pathname: path, contentType: "x", contentDisposition: "x", etag: "x" });
+  }
+  return igFetch(url, o);
+};
+const fileOf = (brand, n = 5000) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftyp" + brand), Buffer.alloc(n, 7)]);
+const serve = (buf, h = {}) => () => new Response(buf, { headers: { "content-type": "application/octet-stream", "content-length": String(buf.length), ...h } });
+const page = (text, status = 200) => () => new Response(`<html>${text}</html>`, { status, headers: { "content-type": "text/html" } });
+const add = async (o = {}, c = cookie) => { const x = await imp.POST(new Request("http://x/api/import", { method: "POST", headers: { cookie: c }, body: JSON.stringify({ account: "5551", url: `https://drive.google.com/file/d/${ID}/view?usp=sharing`, ...o }) })); return { status: x.status, ...(await x.json()) }; };
+const mp4 = fileOf("isom"); drive = serve(mp4);
+let got = await add();
+check("a Drive video is copied whole, into the account's own folder", got.status === 200 && got.file.type === "video" && stored[0].path === "posts/5551/video.mp4" && stored[0].bytes.equals(mp4) && stored[0].headers.get("x-content-type") === "video/mp4");
+drive = serve(fileOf("qt  ")); const mov = await add(); drive = serve(Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(99)])); const jpg = await add();
+check("MOV videos and JPG photos too", mov.file?.type === "video" && /mov$/.test(stored[1].path) && jpg.file?.type === "image");
+stored = [];
+const bad4 = [];
+drive = page("Sign in"); bad4.push([await add(), /Anyone with the link/]);
+drive = page("", 404); bad4.push([await add(), /Anyone with the link/]);
+drive = page("Quota exceeded"); bad4.push([await add(), /too often/]);
+drive = serve(fileOf("heic")); bad4.push([await add(), /isn't an MP4/]);
+drive = serve(Buffer.from("just some text here")); bad4.push([await add(), /isn't an MP4/]);
+drive = serve(mp4, { "content-length": String(301 * 1024 * 1024) }); bad4.push([await add(), /over 300 MB/]);
+drive = serve(mp4, { "content-length": String(101 * 1024 * 1024) }); bad4.push([await add({ story: true }), /over 100 MB/]);
+bad4.push([await add({ url: "https://example.com/v.mp4" }), /isn't a Google Drive/], [await add({ url: "https://drive.google.com/drive/folders/" + ID }), /one file/]);
+check("private, blocked, wrong or huge files are refused with a reason", bad4.every(([x, re]) => x.status === 400 && re.test(x.error)) && !stored.length);
+drive = serve(mp4, { "content-length": "9000" }); got = await add();
+check("a cut-off download isn't used", /stopped sending/.test(got.error) && !got.file);
+drive = serve(mp4);
+check("Drive copying is locked to the account", (await add({}, "")).status === 401 && (await add({ account: "999" })).status === 404);
+delete process.env.BLOB_READ_WRITE_TOKEN;
+check("without file storage it says what to do", /Vercel Blob/.test((await add()).error));
+
 say(bad ? `\n${bad} failed` : "\nAll scheduling checks passed");
 process.exit(bad ? 1 : 0);
