@@ -13,14 +13,14 @@
     "test": "node scripts/test-local.mjs && node scripts/test-posts.mjs && node scripts/test-youtube.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "5.3.2",
+    "@fontsource-variable/geist": "5.3.1",
     "@internationalized/date": "3.12.4",
     "@remixicon/react": "4.9.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
-    "@windesign-ds/react": "0.1.1",
-    "@windesign-ds/styles": "0.1.0",
     "react": "19.3.1",
     "react-aria-components": "1.23.0",
     "react-dom": "19.3.1",

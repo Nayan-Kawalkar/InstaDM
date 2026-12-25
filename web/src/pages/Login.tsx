@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
-import { Alert, Button, PasswordField } from "@windesign-ds/react";
 import { api, errorText } from "../api";
 import { Logo } from "../components/Logo";
+import { Alert, Button, PasswordField } from "../ui";
 
 export function Login({ passwordSet, onDone }: { passwordSet: boolean; onDone: () => void }) {
   const [password, setPassword] = useState("");
@@ -22,12 +22,12 @@ export function Login({ passwordSet, onDone }: { passwordSet: boolean; onDone: (
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center p-5">
-      <form method="post" noValidate onSubmit={submit} className="flex w-full max-w-sm flex-col gap-6 rounded-surface border border-line bg-surface p-8 shadow-raised">
+    <main className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <form method="post" noValidate onSubmit={submit} className="mx-auto flex w-full max-w-sm flex-col justify-center gap-7 px-6 py-12">
         <Logo />
         <div>
-          <h1 className="text-display-sm text-fg">Welcome back</h1>
-          <p className="mt-1 text-body-md text-fg-secondary">Log in to manage your Instagram auto-DMs.</p>
+          <h1 className="font-display text-3xl font-semibold">Welcome back</h1>
+          <p className="mt-2 text-lg text-fg-2">Log in to manage your Instagram auto-DMs.</p>
         </div>
         {passwordSet ? (
           <>
@@ -40,6 +40,11 @@ export function Login({ passwordSet, onDone }: { passwordSet: boolean; onDone: (
           </Alert>
         )}
       </form>
+      <div aria-hidden className="m-2 hidden flex-col justify-center gap-3 rounded-xl bg-accent px-[12%] text-lg text-white lg:flex">
+        <p className="w-fit rounded-2xl rounded-bl-md bg-white/15 px-4 py-2.5">link please 🙏</p>
+        <p className="w-fit self-end rounded-2xl rounded-br-md bg-white px-4 py-2.5 text-black">Sent you a DM! 📩</p>
+        <p className="mt-10 max-w-md font-display text-[2.75rem] leading-[1.05] font-semibold tracking-[-0.03em]">They comment. You've already replied.</p>
+      </div>
     </main>
   );
 }

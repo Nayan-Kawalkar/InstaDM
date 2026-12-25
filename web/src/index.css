@@ -1,4 +1,162 @@
 @import "tailwindcss";
-@import "@windesign-ds/styles/fonts.css";
-@import "@windesign-ds/styles/tailwind.css";
-@source "../../node_modules/@windesign-ds/react/dist";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+
+/* The design system: every colour, size and shape the dashboard uses.
+   Components use these names only, so light and dark stay in step. */
+
+:root {
+  color-scheme: light;
+  /* Surfaces: navigation sits on canvas, content on surface, menus on raised. */
+  --canvas: oklch(0.967 0.002 265);
+  --surface: oklch(1 0 0);
+  --raised: oklch(1 0 0);
+  --sunken: oklch(0.982 0.0015 265);
+  --muted: oklch(0.955 0.003 265);
+  --thumb: oklch(1 0 0);
+  --hover: oklch(0.3 0.02 265 / 0.05);
+  --line: oklch(0.918 0.003 265);
+  --line-strong: oklch(0.8 0.006 265);
+  /* Text */
+  --fg: oklch(0.21 0.008 265);
+  --fg-2: oklch(0.46 0.01 265);
+  --fg-3: oklch(0.55 0.01 265);
+  /* Ink: the main button */
+  --ink: oklch(0.21 0.008 265);
+  --ink-hover: oklch(0.33 0.01 265);
+  --on-ink: oklch(1 0 0);
+  /* Accent: the blue of a sent message */
+  --accent: #2b5cf0;
+  --accent-hover: oklch(0.47 0.21 264);
+  --accent-fg: oklch(0.48 0.2 264);
+  --accent-soft: oklch(0.955 0.025 264);
+  --good: oklch(0.47 0.11 158);
+  --good-soft: oklch(0.955 0.04 158);
+  --warn: oklch(0.48 0.1 70);
+  --warn-soft: oklch(0.96 0.045 85);
+  --bad: oklch(0.52 0.2 25);
+  --bad-soft: oklch(0.96 0.02 20);
+  --chart-1: #2b5cf0;
+  --chart-2: #0e9f76;
+  --shadow-1: 0 1px 2px oklch(0.2 0.02 265 / 0.06);
+  --shadow-2: 0 0 0 1px oklch(0.2 0.02 265 / 0.06), 0 8px 24px -6px oklch(0.2 0.02 265 / 0.16);
+  --shadow-3: 0 0 0 1px oklch(0.2 0.02 265 / 0.06), 0 24px 64px -12px oklch(0.2 0.02 265 / 0.28);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: oklch(0.155 0.004 265);
+  --surface: oklch(0.192 0.005 265);
+  --raised: oklch(0.238 0.006 265);
+  --sunken: oklch(0.172 0.004 265);
+  --muted: oklch(0.255 0.006 265);
+  --thumb: oklch(0.36 0.008 265);
+  --hover: oklch(1 0 0 / 0.055);
+  --line: oklch(0.282 0.006 265);
+  --line-strong: oklch(0.42 0.008 265);
+  --fg: oklch(0.965 0.002 265);
+  --fg-2: oklch(0.745 0.008 265);
+  --fg-3: oklch(0.63 0.01 265);
+  --ink: oklch(0.965 0.002 265);
+  --ink-hover: oklch(0.87 0.004 265);
+  --on-ink: oklch(0.18 0.006 265);
+  --accent: #3f6cf5;
+  --accent-hover: oklch(0.63 0.19 264);
+  --accent-fg: oklch(0.78 0.115 264);
+  --accent-soft: oklch(0.29 0.07 264);
+  --good: oklch(0.8 0.13 158);
+  --good-soft: oklch(0.285 0.045 158);
+  --warn: oklch(0.83 0.12 80);
+  --warn-soft: oklch(0.3 0.045 75);
+  --bad: oklch(0.76 0.14 22);
+  --bad-soft: oklch(0.295 0.065 22);
+  --chart-1: #5b86ff;
+  --chart-2: #1fa67d;
+  --shadow-1: 0 1px 2px oklch(0 0 0 / 0.3);
+  --shadow-2: 0 0 0 1px oklch(1 0 0 / 0.08), 0 10px 28px -6px oklch(0 0 0 / 0.6);
+  --shadow-3: 0 0 0 1px oklch(1 0 0 / 0.08), 0 28px 72px -12px oklch(0 0 0 / 0.75);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-muted: var(--muted);
+  --color-thumb: var(--thumb);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-ink: var(--ink);
+  --color-ink-hover: var(--ink-hover);
+  --color-on-ink: var(--on-ink);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.2rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.35rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.45rem;
+  --text-xl: 1.1875rem;
+  --text-xl--line-height: 1.6rem;
+  --text-xl--letter-spacing: -0.01em;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.1rem;
+  --text-2xl--letter-spacing: -0.022em;
+  --text-3xl: 2.375rem;
+  --text-3xl--line-height: 2.6rem;
+  --text-3xl--letter-spacing: -0.03em;
+
+  /* Controls 8, cards 14, dialogs 18: outer corners are always rounder. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --shadow-1: var(--shadow-1);
+  --shadow-2: var(--shadow-2);
+  --shadow-3: var(--shadow-3);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  --animate-spin: spin 0.8s linear infinite;
+  @keyframes pulse-soft { 50% { opacity: 0.5; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+}
+
+@layer base {
+  html { background: var(--canvas); scroll-padding-top: 5rem; }
+  body { font-family: var(--font-sans); font-size: var(--text-base); line-height: var(--text-base--line-height); color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  h1, h2, h3 { text-wrap: balance; }
+  ::selection { background: var(--accent); color: #fff; }
+  *, ::before, ::after { border-color: var(--line); }
+  * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

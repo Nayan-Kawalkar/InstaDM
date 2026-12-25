@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { fromDate, getLocalTimeZone, now as nowIn } from "@internationalized/date";
-import { Alert, Button, Checkbox, DateTimePicker, Dialog, Disclosure, Drawer, Input, ProgressBar, Select, SelectItem, Textarea } from "@windesign-ds/react";
 import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiDeleteBinLine, RiUploadCloud2Line } from "@remixicon/react";
 import { api, errorText } from "../api";
-import { Segmented } from "../components/common";
 import { useStore } from "../store";
 import { Thumb } from "./Thumb";
 import { FileProblem, uploadFile, type Use } from "./upload";
 import { isYouTube, timeOf, typeName, type Channel, type PostDraft, type PostFile } from "./types";
+import { DateTimePicker } from "../ui/date";
+import { Alert, Button, Checkbox, Disclosure, Input, ProgressBar, Segmented, Select, Textarea, Workspace, cx } from "../ui";
 
 const MAX_FILES = 10;
 const ZONE = getLocalTimeZone();
@@ -171,24 +171,21 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
   const full = d.files.length >= maxFiles;
 
   return (
-    <Drawer isOpen onOpenChange={(open) => !open && void close()} className="max-w-4xl">
-      <Dialog
-        title={d.id ? "Edit post" : "Schedule a post"}
-        bodyClassName="bg-canvas"
+    <Workspace title={d.id ? "Edit post" : "Schedule a post"} onClose={() => void close()}
         footer={
           <>
-            {d.id && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} className="me-auto" isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
+            {d.id && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
             <Button variant="secondary" isDisabled={Boolean(uploading) || busy === "schedule"} isPending={busy === "draft"} onPress={() => submit(true)}>Save draft</Button>
             <Button isDisabled={Boolean(uploading) || busy === "draft"} isPending={busy === "schedule"} onPress={() => submit(false)}>Schedule</Button>
           </>
         }
       >
-        <div ref={top} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-          <div className="flex min-w-0 flex-col gap-6">
+        <div ref={top} className="mx-auto grid max-w-5xl items-start gap-10 px-4 py-6 sm:px-8 sm:py-9 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="flex min-w-0 flex-col gap-7">
             {errors.length > 0 && <Alert tone="danger" title="Please check this" announce="assertive"><ul className="list-disc ps-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
             {d.id ? null : (
               <section aria-label="Where to post" className="flex flex-col gap-2">
-                <h3 className="text-body-sm-strong text-fg">Post to</h3>
+                <h3 className="text-sm font-medium text-fg">Post to</h3>
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                   <Checkbox isSelected={to.instagram} onChange={(instagram) => setTo({ ...to, instagram })}>Instagram</Checkbox>
                   <Checkbox isSelected={to.youtube} isDisabled={!channel} onChange={(youtube) => { setTo({ ...to, youtube }); if (youtube) set({ kind: "post" }); }}>{channel ? `YouTube (${channel.title})` : "YouTube"}</Checkbox>
@@ -203,7 +200,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
                 <ul className="flex flex-wrap gap-3">
                   {d.files.map((f, i) => (
                     <li key={f.url + i} className="flex w-24 flex-col gap-1">
-                      <Thumb file={f} className="aspect-4/5 w-full rounded-control-md" />
+                      <Thumb file={f} className="aspect-4/5 w-full rounded-md" />
                       <span className="flex justify-between">
                         <span className="flex">
                           {d.files.length > 1 && <Button size="xs" iconOnly variant="tertiary" leadingIcon={RiArrowLeftSLine} aria-label={`Move file ${i + 1} earlier`} isDisabled={i === 0} onPress={() => move(i, -1)} />}
@@ -216,35 +213,35 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
                 </ul>
               )}
               {uploading ? (
-                <div className="rounded-surface border border-line bg-surface p-4"><ProgressBar label={uploading.percent === undefined ? uploading.name : `Uploading ${uploading.name}`} value={uploading.percent} hint={uploading.percent === undefined ? "Large videos can take a few minutes. Keep this page open." : undefined} /></div>
+                <div className="rounded-lg border bg-surface p-4"><ProgressBar label={uploading.percent === undefined ? uploading.name : `Uploading ${uploading.name}`} value={uploading.percent} hint={uploading.percent === undefined ? "Large videos can take a few minutes. Keep this page open." : undefined} /></div>
               ) : uploads && !full && (
                 <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}
-                  className={`flex flex-col items-center gap-3 rounded-surface border border-dashed p-6 text-center ${over ? "border-accent-600 bg-surface-hover" : "border-line-control bg-surface"}`}>
-                  <RiUploadCloud2Line aria-hidden className="size-6 text-icon-secondary" />
-                  <p className="text-body-sm text-fg-secondary">{story ? "One photo, or a video up to 60 seconds." : use === "youtube" ? "One video, up to 500 MB. Vertical videos up to 3 minutes become Shorts." : to.youtube ? "One video, up to 15 minutes and 300 MB. It becomes a reel, and a Short if it's vertical and up to 3 minutes." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
+                  className={cx("flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-9 text-center transition-colors", over ? "border-accent bg-accent-soft" : "border-line-strong")}>
+                  <RiUploadCloud2Line aria-hidden className="size-6 text-fg-2" />
+                  <p className="text-sm text-fg-2">{story ? "One photo, or a video up to 60 seconds." : use === "youtube" ? "One video, up to 500 MB. Vertical videos up to 3 minutes become Shorts." : to.youtube ? "One video, up to 15 minutes and 300 MB. It becomes a reel, and a Short if it's vertical and up to 3 minutes." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
                   <Button size="sm" variant="secondary" onPress={() => picker.current?.click()}>{d.files.length ? "Add more" : "Choose files"}</Button>
                   <input ref={picker} type="file" hidden multiple={maxFiles > 1} accept={to.youtube ? "video/mp4,video/quicktime,.mov,.mp4" : "image/*,video/mp4,video/quicktime,.mov,.mp4"} onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ""; }} />
                 </div>
               )}
               {!full && !uploading && (
-                <Disclosure title="Use a Google Drive or other link" className="border-b-0" defaultExpanded={!uploads || Boolean(link.url)}>
+                <Disclosure title="Use a Google Drive or other link" defaultExpanded={!uploads || Boolean(link.url)}>
                   <div className="flex flex-col gap-3">
                     <Segmented label="Link type" value={link.type} onChange={(type) => setLink({ ...link, type })} options={[{ id: "video", label: "Video" }, { id: "image", label: "Photo (JPG)" }]} />
                     <div className="flex items-end gap-2">
                       <Input label="Google Drive link, or direct link to the file" type="url" placeholder="https://drive.google.com/file/d/…" className="min-w-0 flex-1" value={link.url} onChange={(url) => setLink({ ...link, url })} />
                       <Button variant="secondary" isDisabled={!link.url.trim()} onPress={addLink}>Add</Button>
                     </div>
-                    <p className="text-body-sm text-fg-secondary">In Google Drive, set the file to “Anyone with the link” first. Any other link must open the file itself, and keep working until it's posted.</p>
+                    <p className="text-sm text-fg-2">In Google Drive, set the file to “Anyone with the link” first. Any other link must open the file itself, and keep working until it's posted.</p>
                   </div>
                 </Disclosure>
               )}
             </section>
 
             {to.youtube && <Input label="YouTube title" maxLength={100} hint={`${(d.title ?? "").length}/100`} value={d.title ?? ""} onChange={(title) => set({ title })} />}
-            {!story && <Textarea label={to.instagram ? (to.youtube ? "Instagram caption and YouTube description" : "Caption") : "Description"} autoResize rows={5} maxLength={to.instagram ? 2200 : 5000} showCount placeholder="Write a caption, with #hashtags and @mentions" value={d.caption} onChange={(caption) => set({ caption })} />}
+            {!story && <Textarea label={to.instagram ? (to.youtube ? "Instagram caption and YouTube description" : "Caption") : "Description"} rows={5} maxLength={to.instagram ? 2200 : 5000} showCount placeholder="Write a caption, with #hashtags and @mentions" value={d.caption} onChange={(caption) => set({ caption })} />}
 
             <section aria-label="When" className="flex flex-col gap-3">
-              <DateTimePicker label={`Post at (${zoneName})`} hideTimeZone value={d.at ? fromDate(new Date(d.at), ZONE) : null} minValue={nowIn(ZONE)} onChange={(v) => set({ at: v ? v.toDate().toISOString() : null })} />
+              <DateTimePicker label={`Post at (${zoneName})`} value={d.at ? fromDate(new Date(d.at), ZONE) : null} minValue={nowIn(ZONE)} onChange={(v) => set({ at: v ? v.toDate().toISOString() : null })} />
               <div className="flex flex-wrap gap-2">{quickTimes().map((t) => <Button key={t.iso} size="xs" variant="secondary" onPress={() => set({ at: t.iso })}>{t.label}</Button>)}</div>
             </section>
 
@@ -257,35 +254,32 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
             {to.instagram && !story && (
               <section aria-label="Options" className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
-                  <span id="post-auto" className="text-body-sm-strong text-fg">{to.youtube ? "Auto-DM for the Instagram post" : "Auto-DM for this post"}</span>
-                <Select aria-labelledby="post-auto" value={d.automationId ?? "none"} onChange={(k) => set({ automationId: !k || k === "none" ? null : String(k) })}>
-                  {[<SelectItem key="none" id="none">None</SelectItem>, ...autos.map((a) => <SelectItem key={a.id} id={a.id!}>{a.name}</SelectItem>)]}
-                </Select>
+                  <span id="post-auto" className="text-sm font-medium text-fg">{to.youtube ? "Auto-DM for the Instagram post" : "Auto-DM for this post"}</span>
+                <Select aria-labelledby="post-auto" value={d.automationId ?? "none"} onChange={(k) => set({ automationId: k === "none" ? null : k })} options={[{ id: "none", label: "None" }, ...autos.map((a) => ({ id: a.id!, label: a.name }))]} />
                 </div>
-                {d.automationId && <p className="-mt-2 text-body-sm text-fg-secondary">When the post goes out, this auto-DM starts working on it and is switched on.</p>}
+                {d.automationId && <p className="-mt-2 text-sm text-fg-2">When the post goes out, this auto-DM starts working on it and is switched on.</p>}
                 {isVideo && <Checkbox isSelected={d.shareToFeed} onChange={(shareToFeed) => set({ shareToFeed })}>Also show the reel in my feed</Checkbox>}
               </section>
             )}
           </div>
           <PostPreview d={d} channel={to.instagram ? null : channel} />
         </div>
-      </Dialog>
-    </Drawer>
+    </Workspace>
   );
 }
 
 function PostPreview({ d, channel }: { d: PostDraft; channel: Channel | null }) {
   const { data } = useStore();
   return (
-    <aside aria-label="Preview" className="overflow-hidden rounded-panel border border-line bg-surface shadow-raised lg:sticky lg:top-0">
+    <aside aria-label="Preview" className="overflow-hidden rounded-xl border max-lg:mx-auto max-lg:w-full max-lg:max-w-72 lg:sticky lg:top-6">
       <div className="flex items-center justify-between px-4 py-3">
-        <span className="truncate text-body-md-strong text-fg">{channel ? channel.title : data.account.ok ? "@" + data.account.username : "Your account"}</span>
-        <span className="text-caption text-fg-secondary">{typeName(channel ? { ...d, platform: "youtube" } : d)}</span>
+        <span className="truncate font-medium text-fg">{channel ? channel.title : data.account.ok ? "@" + data.account.username : "Your account"}</span>
+        <span className="text-xs text-fg-2">{typeName(channel ? { ...d, platform: "youtube" } : d)}</span>
       </div>
       <Thumb file={d.files[0]} controls className={`w-full ${d.kind === "story" || (d.files.length === 1 && d.files[0].type === "video") ? "aspect-9/16" : "aspect-4/5"}`} />
-      {d.files.length > 1 && <p className="px-4 pt-3 text-caption text-fg-secondary">1 of {d.files.length}</p>}
-      {channel && d.title && <p className="px-4 pt-3 text-body-md-strong text-fg wrap-anywhere">{d.title}</p>}
-      {d.kind === "post" && <p className="line-clamp-6 px-4 py-3 text-body-sm whitespace-pre-wrap text-fg wrap-anywhere">{d.caption || <span className="text-fg-secondary">Your caption shows here</span>}</p>}
+      {d.files.length > 1 && <p className="px-4 pt-3 text-xs text-fg-2">1 of {d.files.length}</p>}
+      {channel && d.title && <p className="px-4 pt-3 font-medium text-fg wrap-anywhere">{d.title}</p>}
+      {d.kind === "post" && <p className="line-clamp-6 px-4 py-3 text-sm whitespace-pre-wrap text-fg wrap-anywhere">{d.caption || <span className="text-fg-2">Your caption shows here</span>}</p>}
     </aside>
   );
 }

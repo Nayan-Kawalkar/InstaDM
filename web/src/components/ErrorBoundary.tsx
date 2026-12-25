@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from "react";
-import { Button, EmptyState } from "@windesign-ds/react";
+import { Button, EmptyState } from "../ui";
 import { RiErrorWarningLine } from "@remixicon/react";
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {

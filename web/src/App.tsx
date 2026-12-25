@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
-import { Button, EmptyState, Skeleton, SkeletonGroup } from "@windesign-ds/react";
+import { Button, EmptyState, Loading as Busy, Skeleton } from "./ui";
 import { RiWifiOffLine } from "@remixicon/react";
 import { api, errorText, sessionEnded } from "./api";
 import { StoreProvider } from "./store";
@@ -53,16 +53,15 @@ function Failed({ error, retry }: { error: string; retry: () => void }) {
 
 function Loading() {
   return (
-    <SkeletonGroup label="Loading your dashboard" className="flex min-h-dvh">
-      <div className="hidden w-64 shrink-0 border-e border-line bg-surface p-4 lg:block">
+    <Busy label="Loading your dashboard" className="flex min-h-dvh">
+      <div className="hidden w-60 shrink-0 p-4 lg:block">
         <Skeleton className="h-10" />
         <div className="mt-8 flex flex-col gap-3">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-6" />)}</div>
       </div>
-      <div className="mx-auto w-full max-w-7xl p-5 sm:p-8">
+      <div className="flex-1 bg-surface p-5 sm:p-9 lg:m-2 lg:ms-0 lg:rounded-xl lg:border">
         <Skeleton className="h-9 w-48" />
-        <div className="mt-8 grid grid-cols-2 gap-4 xl:grid-cols-4">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-36" />)}</div>
-        <Skeleton className="mt-4 h-80" />
+        <Skeleton className="mt-8 h-96" />
       </div>
-    </SkeletonGroup>
+    </Busy>
   );
 }

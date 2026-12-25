@@ -51,7 +51,7 @@ Until storage is connected, the bot uses the fallback rules in `config.js` and d
 
 Preview locally: `npm install`, `npm run build`, then `npm run local` (http://localhost:3000, uses your `.env`, keeps data in memory). For live reload while editing, run `npm run dev` beside it and open the address it prints. Vercel runs the build by itself on every push.
 
-The dashboard is built with the [Windesign](https://design-system-pi-drab.vercel.app) components. Use them instead of making new controls, and take colours from its tokens (`bg-surface`, `text-fg`, …) so light, dark and accent themes keep working. For Claude Code: `claude mcp add windesign -- npx -y @windesign-ds/mcp`.
+The dashboard has its own components in `web/src/ui`, built on [React Aria](https://react-aria.adobe.com). Use them instead of making new controls. Every colour, size and corner is set once at the top of `web/src/index.css`, for light and for dark; use those names (`bg-surface`, `text-fg-2`, `bg-accent`, …) and both themes keep working.
 
 ---
 

@@ -1,8 +1,8 @@
 // The app's state: the selected account, its data and its reels.
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertDialog, toast } from "@windesign-ds/react";
 import { api, errorText } from "./api";
 import type { Automation, Data, Media } from "./types";
+import { Button, Modal, toast } from "./ui";
 
 export const VIEWS = ["overview", "automations", "reels", "schedule", "activity", "accounts", "settings"] as const;
 export type View = (typeof VIEWS)[number];
@@ -25,6 +25,9 @@ interface Store {
   draft: Draft | null;
   edit: (value: Automation, isNew?: boolean) => void;
   closeEditor: () => void;
+  /** True while someone has asked for a new post and the Schedule page has yet to open its form. */
+  composing: boolean;
+  compose: (on: boolean) => void;
   logout: () => void;
 }
 
@@ -45,6 +48,7 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
   const [view, setView] = useState(viewFromHash);
   const [media, setMedia] = useState(NO_MEDIA);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [composing, setComposing] = useState(false);
   const [question, setQuestion] = useState<(Confirm & { answer: (yes: boolean) => void }) | null>(null);
   // The account being shown. Answers for any other account are out of date and dropped.
   const current = useRef<string | null>(localStorage.getItem(SAVED_ACCOUNT));
@@ -98,7 +102,7 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
   const store = useMemo<Store | null>(() => {
     if (!data) return null;
     return {
-      data, view, media, draft, loadMedia,
+      data, view, media, draft, composing, loadMedia,
       go: (v) => { location.hash = v; },
       switchAccount: (id) => {
         current.current = id;
@@ -112,7 +116,7 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
         try {
           const next = await api<Partial<Data>>("/api/data", { body: { account: id, ...body } });
           if (current.current === id) setData((d) => d && { ...d, ...next });
-          if (done) toast.success(done, { timeout: 3000 });
+          if (done) toast.success(done);
           return true;
         } catch (e) {
           toast.error("That didn't work", { description: errorText(e) });
@@ -126,12 +130,16 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
         setDraft({ value: copy, isNew });
       },
       closeEditor: () => setDraft(null),
+      compose: (on) => {
+        setComposing(on);
+        if (on) location.hash = "schedule";
+      },
       logout: async () => {
         await api("/api/auth", { method: "DELETE" }).catch(() => {});
         onLogout();
       },
     };
-  }, [data, view, media, draft, load, loadMedia, start, onLogout]);
+  }, [data, view, media, draft, composing, load, loadMedia, start, onLogout]);
 
   const reply = (yes: boolean) => {
     question?.answer(yes);
@@ -142,9 +150,8 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
     <>
       {store ? <Context value={store}>{children}</Context> : fallback(error, start)}
       {question && (
-        <AlertDialog isOpen onOpenChange={(open) => !open && reply(false)} title={question.title} variant={question.danger ? "danger" : "default"} primaryActionLabel={question.action} onPrimaryAction={() => reply(true)} onCancel={() => reply(false)}>
-          {question.body}
-        </AlertDialog>
+        <Modal role="alertdialog" title={question.title} description={question.body} onClose={() => reply(false)}
+          footer={<><Button variant="secondary" onPress={() => reply(false)}>Cancel</Button><Button variant={question.danger ? "danger" : "primary"} onPress={() => reply(true)}>{question.action}</Button></>} />
       )}
     </>
   );

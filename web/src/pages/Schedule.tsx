@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Chip, EmptyState, Link, Menu, MenuItem, MenuSeparator, MenuTrigger, Skeleton, toast } from "@windesign-ds/react";
-import { RiAddLine, RiCalendarScheduleLine, RiDeleteBinLine, RiEditLine, RiMore2Fill, RiSendPlaneLine } from "@remixicon/react";
+import { RiAddLine, RiCalendarScheduleLine, RiDeleteBinLine, RiEditLine, RiFlashlightLine, RiMore2Fill, RiSendPlaneLine } from "@remixicon/react";
 import { api, errorText } from "../api";
-import { Count, Cover, PageHeader, Segmented } from "../components/common";
+import { Count, Cover, PageHeader } from "../components/common";
 import { useStore } from "../store";
 import { Month } from "../schedule/Month";
 import { PostForm } from "../schedule/PostForm";
 import { ConnectYouTube } from "../schedule/YouTube";
 import { Thumb } from "../schedule/Thumb";
 import { isWaiting, isYouTube, sortTime, timeOf, typeName, type Post, type PostDraft, type ScheduleData } from "../schedule/types";
+import { Alert, Badge, Button, Card, EmptyState, Link, Menu, MenuItem, MenuSeparator, MenuTrigger, Segmented, Skeleton, toast } from "../ui";
 
 type Tab = "upcoming" | "draft" | "published" | "failed";
 const TAB_OF: Record<Post["status"], Tab> = { scheduled: "upcoming", publishing: "upcoming", draft: "draft", published: "published", failed: "failed" };
@@ -28,7 +28,7 @@ function dayName(ms: number) {
 }
 
 export default function Schedule() {
-  const { data, reload, confirm, loadMedia } = useStore();
+  const { data, reload, confirm, loadMedia, composing, compose } = useStore();
   const account = data.accountId;
   const [info, setInfo] = useState<ScheduleData | null>(null);
   const [error, setError] = useState("");
@@ -70,7 +70,7 @@ export default function Schedule() {
   async function send(body: { action: string } & Record<string, unknown>, done?: string) {
     try {
       show(await api<ScheduleData>("/api/schedule", { body: { account, ...body } }));
-      if (done) toast.success(done, { timeout: 3000 });
+      if (done) toast.success(done);
       return true;
     } catch (e) {
       toast.error("That didn't work", { description: errorText(e) });
@@ -100,6 +100,14 @@ export default function Schedule() {
     setForm({ wasScheduled: p.status === "scheduled", start: { id, platform, title, madeForKids, aiContent, kind, files, caption, at, shareToFeed, automationId } });
   };
 
+  // "Create → Post" from anywhere lands here.
+  const loaded = Boolean(info);
+  useEffect(() => {
+    if (!composing || !loaded) return;
+    openNew();
+    compose(false);
+  }, [composing, loaded]);
+
   const posts = info?.posts ?? [];
   const inTab = (t: Tab) => posts.filter((p) => tabOf(p) === t);
   const rows = inTab(tab).sort((a, b) => (tab === "upcoming" ? sortTime(a) - sortTime(b) : sortTime(b) - sortTime(a)));
@@ -112,7 +120,7 @@ export default function Schedule() {
 
   return (
     <>
-      <PageHeader title="Schedule" description="Plan Instagram posts and YouTube videos. They're posted for you at the time you choose." actions={<Button leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
+      <PageHeader title="Schedule" description="Plan Instagram posts and YouTube videos. They go out by themselves." actions={<Button className="max-lg:hidden" leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
       {error && <Alert tone="danger" title="Couldn't load your schedule" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {info && !info.uploads && (
         <Alert tone="warning" title="Connect file storage to upload photos and videos">
@@ -138,11 +146,11 @@ export default function Schedule() {
           {view === "month" ? <Month posts={posts} onOpen={open} onNew={openNew} /> : rows.length ? (
             [...days].map(([day, list]) => (
               <section key={day} className="flex flex-col gap-2">
-                <h2 className="text-body-md-strong text-fg-secondary">{day}</h2>
-                <Card><ul>{list.map((p) => <Row key={p.id} p={p} onOpen={() => open(p)} onNow={() => postNow(p)} onRemove={() => remove(p.id, p.status)} />)}</ul></Card>
+                <h2 className="font-display text-lg font-semibold">{day}</h2>
+                <Card><ul className="divide-y">{list.map((p) => <Row key={p.id} p={p} onOpen={() => open(p)} onNow={() => postNow(p)} onRemove={() => remove(p.id, p.status)} />)}</ul></Card>
               </section>
             ))
-          ) : <EmptyState variant="ruled" icon={RiCalendarScheduleLine} title={EMPTY[tab][0]} description={EMPTY[tab][1]} actions={tab === "upcoming" && <Button onPress={() => openNew()}>Schedule a post</Button>} />}
+          ) : <EmptyState icon={RiCalendarScheduleLine} title={EMPTY[tab][0]} description={EMPTY[tab][1]} actions={tab === "upcoming" && <Button onPress={() => openNew()}>Schedule a post</Button>} />}
         </>
       )}
       {form && info && (
@@ -167,20 +175,20 @@ function Row({ p, onOpen, onNow, onRemove }: { p: Post; onOpen: () => void; onNo
   const name = p.title || p.caption || typeName(p);
   const waiting = isWaiting(p);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line px-5 py-4 first:border-t-0">
-      {p.status === "published" && !isYouTube(p) ? <Cover media={media.items.find((m) => m.id === p.mediaId)} className="h-16 w-12 rounded-control-sm" /> : <Thumb file={p.status === "published" ? { url: "", type: "video" } : p.files[0]} className="h-16 w-12 rounded-control-sm" />}
-      <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-body-md-strong text-fg wrap-anywhere">{name}</p>
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+      {p.status === "published" && !isYouTube(p) ? <Cover media={media.items.find((m) => m.id === p.mediaId)} className="h-16 w-12 rounded-md" /> : <Thumb file={p.status === "published" ? { url: "", type: "video" } : p.files[0]} className="h-16 w-12 rounded-md" />}
+      <div className="min-w-0 flex-1 basis-3/5 sm:basis-0">
+        <p className="line-clamp-2 font-medium text-fg wrap-anywhere">{name}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {sortTime(p) > 0 && <span className="text-body-sm text-fg-secondary">{timeOf(new Date(sortTime(p)).toISOString())}</span>}
-          <Chip color="neutral" variant="caption">{typeName(p)}</Chip>
-          {posting && <Chip color="blue" variant="caption">{isYouTube(p) ? "Uploading" : "Posting now"}</Chip>}
-          {waiting && <Chip color="lime" variant="caption">Uploaded, goes public then</Chip>}
-          {auto && <Chip color="lime" variant="caption">{auto.name}</Chip>}
+          {sortTime(p) > 0 && <span className="text-sm text-fg-2">{timeOf(new Date(sortTime(p)).toISOString())}</span>}
+          <Badge>{typeName(p)}</Badge>
+          {posting && <Badge tone="accent">{isYouTube(p) ? "Uploading" : "Posting now"}</Badge>}
+          {waiting && <Badge tone="good">Uploaded, goes public then</Badge>}
+          {auto && <Badge><RiFlashlightLine aria-hidden className="size-3" /><span className="truncate">{auto.name}</span></Badge>}
         </div>
       </div>
       <div className="ms-auto flex items-center gap-1">
-        {p.status === "published" ? p.permalink && <Link href={p.permalink} target="_blank" rel="noopener" className="px-2 text-body-sm">View on {isYouTube(p) ? "YouTube" : "Instagram"}</Link>
+        {p.status === "published" ? p.permalink && <Link href={p.permalink} target="_blank" rel="noopener" className="px-2 text-sm">View on {isYouTube(p) ? "YouTube" : "Instagram"}</Link>
           : p.status === "failed" ? <Button size="sm" variant="secondary" onPress={onNow}>Try again</Button>
           : !posting && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={onOpen}>Edit</Button>}
         {p.status !== "publishing" && (
@@ -190,12 +198,12 @@ function Row({ p, onOpen, onNow, onRemove }: { p: Post; onOpen: () => void; onNo
               {p.status === "failed" && <MenuItem id="edit" icon={RiEditLine}>Edit</MenuItem>}
               {["scheduled", "draft"].includes(p.status) && <MenuItem id="now" icon={RiSendPlaneLine}>Post now</MenuItem>}
               {p.status !== "published" && <MenuSeparator />}
-              <MenuItem id="delete" icon={RiDeleteBinLine} variant="danger">{p.status === "published" ? "Remove from list" : "Delete"}</MenuItem>
+              <MenuItem id="delete" icon={RiDeleteBinLine} danger>{p.status === "published" ? "Remove from list" : "Delete"}</MenuItem>
             </Menu>
           </MenuTrigger>
         )}
       </div>
-      {p.error && <p className={`basis-full text-body-sm wrap-anywhere ${p.status === "failed" ? "text-status-danger-text" : "text-fg-secondary"}`}>{p.status === "failed" ? p.error : `Trying again: ${p.error}`}</p>}
+      {p.error && <p className={`basis-full text-sm wrap-anywhere ${p.status === "failed" ? "text-bad" : "text-fg-2"}`}>{p.status === "failed" ? p.error : `Trying again: ${p.error}`}</p>}
     </li>
   );
 }

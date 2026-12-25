@@ -1,8 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Button as Trigger } from "react-aria-components";
-import { Alert, BottomNavigation, Button, Chip, CommandGroup, CommandItem, CommandPalette, Kbd, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, SideNavigation, Skeleton, SkipLink, focusRing, useTheme } from "@windesign-ds/react";
-import { RiAddLine, RiCalendarScheduleLine, RiDashboardLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine } from "@remixicon/react";
-import { accountLabel, autosForMedia, blankAutomation, captionShort } from "./lib";
+import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiHome5Line, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine, type RemixiconComponentType } from "@remixicon/react";
+import { accountLabel, autosForMedia, blankAutomation, captionShort, scopeSummary } from "./lib";
 import { useStore, type View } from "./store";
 import { AccountAvatar } from "./components/common";
 import { Logo } from "./components/Logo";
@@ -11,107 +9,178 @@ import { Reels } from "./pages/Reels";
 import { Activity } from "./pages/Activity";
 import { Accounts } from "./pages/Accounts";
 import { Settings } from "./pages/Settings";
+import { Alert, Button, CommandPalette, Kbd, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, Modal, Skeleton, Status, Trigger, cx, nativeRing, useTheme } from "./ui";
 
 const Overview = lazy(() => import("./pages/Overview")); // brings the chart library
 const Schedule = lazy(() => import("./pages/Schedule"));
 const Editor = lazy(() => import("./components/Editor"));
 
-const PAGES = [
-  { id: "overview", label: "Overview", icon: RiDashboardLine },
-  { id: "automations", label: "Auto-DMs", icon: RiFlashlightLine },
-  { id: "reels", label: "Reels and posts", short: "Reels", icon: RiFilmLine },
-  { id: "schedule", label: "Schedule", icon: RiCalendarScheduleLine },
-  { id: "activity", label: "Activity", icon: RiPulseLine },
-  { id: "accounts", label: "Accounts", icon: RiGroupLine },
-  { id: "settings", label: "Settings", icon: RiSettings3Line },
-] as const;
-
+const PAGES: Record<View, { label: string; icon: RemixiconComponentType }> = {
+  overview: { label: "Home", icon: RiHome5Line },
+  automations: { label: "Auto-DMs", icon: RiFlashlightLine },
+  reels: { label: "Reels and posts", icon: RiFilmLine },
+  activity: { label: "Activity", icon: RiPulseLine },
+  schedule: { label: "Schedule", icon: RiCalendarScheduleLine },
+  accounts: { label: "Accounts", icon: RiGroupLine },
+  settings: { label: "Settings", icon: RiSettings3Line },
+};
+const GROUPS: { title?: string; items: View[] }[] = [{ items: ["overview"] }, { title: "Automate", items: ["automations", "reels", "activity"] }, { title: "Publish", items: ["schedule"] }];
+const MORE: View[] = ["reels", "activity", "accounts", "settings"];
 const VIEW = { overview: Overview, automations: Automations, reels: Reels, schedule: Schedule, activity: Activity, accounts: Accounts, settings: Settings };
 
 export default function Shell() {
-  const { data, view, draft, go } = useStore();
+  const { data, view, draft } = useStore();
   const [searching, setSearching] = useState(false);
-  const { resolvedTheme, setTheme } = useTheme();
   const Page = VIEW[view];
-  const label = (p: (typeof PAGES)[number]) => (p.id === "accounts" && !data.owner ? "Account" : p.label);
-  const title = label(PAGES.find((p) => p.id === view)!);
-  useEffect(() => { document.title = `${title} · InstaDM`; }, [title]);
-
-  const nav = (ids: View[]) =>
-    PAGES.filter((p) => ids.includes(p.id)).map((p) => ({
-      id: p.id, label: label(p), icon: p.icon, href: "#" + p.id,
-      badge: p.id === "automations" ? data.automations.length || undefined : p.id === "accounts" && data.accounts.length > 1 ? data.accounts.length : undefined,
-    }));
-  const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
-  const [tone, state] = !data.accountId ? (["neutral", "No account"] as const) : !data.account.ok ? (["rose", "Not connected"] as const) : data.settings.paused ? (["yellow", "Paused"] as const) : (["lime", "Running"] as const);
+  const { label } = PAGES[view];
+  useEffect(() => { document.title = `${label} · InstaDM`; }, [label]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      setSearching((s) => !s);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="flex min-h-dvh">
-      <SkipLink />
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 overflow-y-auto border-e border-line bg-surface p-4 lg:flex">
-        <a href="#overview" className="rounded-control-md px-1 pt-1" aria-label="InstaDM overview"><Logo /></a>
-        <AccountSwitcher />
-        <SideNavigation aria-label="Main" currentId={view} sections={[{ items: nav(["overview", "automations", "reels", "schedule", "activity"]) }, { title: "Manage", items: nav(["accounts", "settings"]) }]} />
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-line bg-canvas px-4 py-2.5 sm:px-8">
-          <div className="min-w-0 flex-1 lg:hidden"><AccountSwitcher /></div>
-          <div className="hidden flex-1 lg:block">
-            <Trigger onPress={() => setSearching(true)} className={`flex w-80 cursor-pointer items-center gap-2 rounded-control-md border border-line-control bg-surface px-3 py-2 text-body-md text-fg-secondary data-[hovered]:border-line-control-hover ${focusRing}`}>
-              <RiSearchLine aria-hidden className="size-4" />
-              <span className="flex-1 text-start">Search or jump to…</span>
-              <Kbd>{/Mac/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</Kbd>
-            </Trigger>
-          </div>
-          <Chip color={tone}>{state}</Chip>
-          <span className="lg:hidden"><Button iconOnly variant="tertiary" leadingIcon={RiSearchLine} aria-label="Search" onPress={() => setSearching(true)} /></span>
-          <Button iconOnly variant="tertiary" leadingIcon={resolvedTheme === "dark" ? RiSunLine : RiMoonLine} aria-label={resolvedTheme === "dark" ? "Use light mode" : "Use dark mode"} onPress={toggleTheme} />
+      <a href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }} className="fixed start-3 top-3 z-50 -translate-y-20 rounded-md bg-ink px-4 py-2 font-medium text-on-ink focus:translate-y-0">Skip to content</a>
+      <Sidebar onSearch={() => setSearching(true)} />
+      <div className="flex min-w-0 flex-1 flex-col lg:p-2 lg:ps-0">
+        <div className="sticky top-0 z-20 flex items-center gap-1 border-b bg-canvas px-3 py-2 lg:hidden">
+          <div className="min-w-0 flex-1"><AccountSwitcher /></div>
+          <BotState />
+          <Button iconOnly variant="tertiary" leadingIcon={RiSearchLine} aria-label="Search" onPress={() => setSearching(true)} />
         </div>
-
-        <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 pt-6 pb-28 outline-none sm:px-8 sm:pt-8 lg:pb-12">
-          {!data.status.storage && (
-            <Alert tone="warning" title="Changes won't be saved yet">
-              Connect free storage in Vercel: open your project, then Storage → Upstash (Redis) → Connect, and redeploy.
-            </Alert>
-          )}
-          <Suspense fallback={<Skeleton className="h-96" />}><Page /></Suspense>
+        <main id="main" tabIndex={-1} className="flex-1 bg-surface outline-none lg:rounded-xl lg:border">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 pb-32 sm:px-8 sm:pt-9 lg:pb-16">
+            {!data.status.storage && (
+              <Alert tone="warning" title="Changes won't be saved yet">Connect free storage in Vercel: open your project, then Storage → Upstash (Redis) → Connect, and redeploy.</Alert>
+            )}
+            <Suspense fallback={<Skeleton className="h-96" />}><Page /></Suspense>
+          </div>
         </main>
       </div>
-
-      <div className="lg:hidden">
-        <BottomNavigation fixed aria-label="Main" currentId={view} onNavigate={(id) => go(id as View)} items={PAGES.filter((p) => p.id !== "accounts" && p.id !== "activity").map((p) => ({ id: p.id, label: "short" in p ? p.short : p.label, icon: p.icon }))} />
-      </div>
-
-      <Search isOpen={searching} onOpenChange={setSearching} toggleTheme={toggleTheme} />
+      <PhoneBar />
+      {searching && <Search onClose={() => setSearching(false)} />}
       {draft && <Suspense><Editor key={draft.value.id ?? "new"} draft={draft} /></Suspense>}
     </div>
+  );
+}
+
+function BotState() {
+  const { data } = useStore();
+  if (!data.accountId) return <Status tone="neutral">No account</Status>;
+  if (!data.account.ok) return <Status tone="bad">Not connected</Status>;
+  return data.settings.paused ? <Status tone="warn">Paused</Status> : <Status tone="good">Running</Status>;
+}
+
+function ThemeButton() {
+  const { resolved, setTheme } = useTheme();
+  const dark = resolved === "dark";
+  return <Button iconOnly size="sm" variant="tertiary" leadingIcon={dark ? RiSunLine : RiMoonLine} aria-label={dark ? "Use light mode" : "Use dark mode"} onPress={() => setTheme(dark ? "light" : "dark")} />;
+}
+
+function Sidebar({ onSearch }: { onSearch: () => void }) {
+  const { data } = useStore();
+  return (
+    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-5 overflow-y-auto p-3 [scrollbar-width:none] lg:flex">
+      <a href="#overview" className={cx("w-fit rounded-md px-2 pt-2", nativeRing)} aria-label="InstaDM home"><Logo /></a>
+      <AccountSwitcher />
+      <div className="flex gap-2">
+        <Create><Button leadingIcon={RiAddLine} isDisabled={!data.accountId} className="flex-1">Create</Button></Create>
+        <Trigger onPress={onSearch} aria-label="Search" className="flex h-9 items-center gap-2 rounded-md px-2.5 text-fg-2 ring-1 ring-line ring-inset data-hovered:bg-hover">
+          <RiSearchLine aria-hidden className="size-4" /><Kbd>{/Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</Kbd>
+        </Trigger>
+      </div>
+      <nav aria-label="Main" className="flex flex-1 flex-col gap-5">
+        {GROUPS.map((g, i) => (
+          <div key={i}>
+            {g.title && <p className="px-2.5 pb-1 text-xs text-fg-2">{g.title}</p>}
+            <ul className="flex flex-col gap-px">{g.items.map((id) => <NavItem key={id} id={id} />)}</ul>
+          </div>
+        ))}
+        <ul className="mt-auto flex flex-col gap-px"><NavItem id="accounts" /><NavItem id="settings" /></ul>
+      </nav>
+      <div className="flex items-center justify-between border-t pt-3 ps-2.5"><BotState /><ThemeButton /></div>
+    </aside>
+  );
+}
+
+function NavItem({ id }: { id: View }) {
+  const { data, view } = useStore();
+  const { label, icon: Icon } = PAGES[id];
+  const on = view === id;
+  const count = id === "automations" ? data.automations.length : id === "accounts" && data.accounts.length > 1 ? data.accounts.length : 0;
+  return (
+    <li>
+      <a href={"#" + id} aria-current={on ? "page" : undefined} className={cx("flex h-8 items-center gap-2.5 rounded-md px-2.5 transition-colors", nativeRing, on ? "bg-surface font-medium text-fg shadow-1 ring-1 ring-line ring-inset" : "text-fg-2 hover:bg-hover hover:text-fg")}>
+        <Icon aria-hidden className={cx("size-4", on && "text-accent-fg")} /><span className="flex-1">{label}</span>{count > 0 && <span className="text-xs text-fg-3 tabular-nums">{count}</span>}
+      </a>
+    </li>
+  );
+}
+
+/** The two things people come here to make. */
+function Create({ children }: { children: React.ReactElement }) {
+  const { edit, compose } = useStore();
+  return (
+    <MenuTrigger>
+      {children}
+      <Menu onAction={(k) => (k === "auto" ? edit(blankAutomation()) : compose(true))}>
+        <MenuItem id="auto" icon={RiFlashlightLine} description="Reply to comments with your links">Auto-DM</MenuItem>
+        <MenuItem id="post" icon={RiCalendarScheduleLine} description="Schedule to Instagram or YouTube">Post</MenuItem>
+      </Menu>
+    </MenuTrigger>
+  );
+}
+
+function PhoneBar() {
+  const { data, view, go } = useStore();
+  const { resolved, setTheme } = useTheme();
+  const [more, setMore] = useState(false);
+  const tab = "flex h-13 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-xs";
+  const Item = ({ id }: { id: View }) => {
+    const { label, icon: Icon } = PAGES[id];
+    return <a href={"#" + id} aria-current={view === id ? "page" : undefined} className={cx(tab, nativeRing, view === id ? "font-medium text-accent-fg" : "text-fg-2")}><Icon aria-hidden className="size-5" />{label}</a>;
+  };
+  return (
+    <>
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 flex items-center border-t bg-canvas px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] lg:hidden">
+        <Item id="overview" /><Item id="automations" />
+        <div className="flex flex-1 justify-center"><Create><Button iconOnly leadingIcon={RiAddLine} aria-label="Create" isDisabled={!data.accountId} className="size-11! rounded-full!" /></Create></div>
+        <Item id="schedule" />
+        <Trigger onPress={() => setMore(true)} className={cx(tab, MORE.includes(view) ? "font-medium text-accent-fg" : "text-fg-2")}><RiMenuLine aria-hidden className="size-5" />More</Trigger>
+      </nav>
+      {more && (
+        <Modal title="More" onClose={() => setMore(false)}>
+          <ul className="flex flex-col pb-4">
+            {MORE.map((id) => {
+              const { label, icon: Icon } = PAGES[id];
+              return <li key={id}><Trigger onPress={() => { setMore(false); go(id); }} className="flex h-12 w-full items-center gap-3 rounded-md px-2 text-lg data-hovered:bg-hover"><Icon aria-hidden className="size-5 text-fg-2" />{label}</Trigger></li>;
+            })}
+            <li><Trigger onPress={() => setTheme(resolved === "dark" ? "light" : "dark")} className="flex h-12 w-full items-center gap-3 rounded-md px-2 text-lg data-hovered:bg-hover">{resolved === "dark" ? <RiSunLine aria-hidden className="size-5 text-fg-2" /> : <RiMoonLine aria-hidden className="size-5 text-fg-2" />}{resolved === "dark" ? "Use light mode" : "Use dark mode"}</Trigger></li>
+          </ul>
+        </Modal>
+      )}
+    </>
   );
 }
 
 function AccountSwitcher() {
   const { data, switchAccount, go } = useStore();
   const account = data.accounts.find((a) => a.id === data.accountId);
-  if (!data.owner && account)
-    return (
-      <p className="flex w-full max-w-64 items-center gap-2.5 px-1 py-2">
-        <AccountAvatar account={account} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-body-md-strong text-fg">{accountLabel(account)}</span>
-      </p>
-    );
+  const name = account ? accountLabel(account) : "Add an account";
+  if (!data.owner && account) return <p className="flex items-center gap-2.5 px-2 py-1.5"><AccountAvatar account={account} size="sm" /><span className="min-w-0 truncate font-medium">{name}</span></p>;
   return (
     <MenuTrigger>
-      <Trigger aria-label={`Instagram account: ${account ? accountLabel(account) : "none"}. Switch account`} className={`flex w-full max-w-64 cursor-pointer items-center gap-2.5 rounded-control-md border border-line bg-surface px-2.5 py-2 text-start data-[hovered]:bg-surface-hover ${focusRing}`}>
-        <AccountAvatar account={account} size="sm" />
-        <span className="min-w-0 flex-1 truncate text-body-md-strong text-fg">{account ? accountLabel(account) : "Add an account"}</span>
-        <RiExpandUpDownLine aria-hidden className="size-4 shrink-0 text-icon-secondary" />
+      <Trigger aria-label={`Instagram account: ${account ? name : "none"}. Switch account`} className="flex w-full max-w-60 items-center gap-2.5 rounded-md px-2 py-1.5 text-start data-hovered:bg-hover">
+        <AccountAvatar account={account} size="sm" /><span className="min-w-0 flex-1 truncate font-medium">{name}</span><RiExpandUpDownLine aria-hidden className="size-4 shrink-0 text-fg-3" />
       </Trigger>
       <Menu onAction={(key) => (key === "manage" ? go("accounts") : key !== data.accountId && switchAccount(String(key)))}>
-        {data.accounts.length > 0 && (
-          <MenuSection title="Switch account">
-            {data.accounts.map((a) => <MenuItem key={a.id} id={a.id} textValue={accountLabel(a)} description={a.id === data.accountId ? "Managing now" : a.name || undefined}>{accountLabel(a)}</MenuItem>)}
-          </MenuSection>
-        )}
+        {data.accounts.length > 0 && <MenuSection title="Switch account">{data.accounts.map((a) => <MenuItem key={a.id} id={a.id} textValue={accountLabel(a)} description={a.id === data.accountId ? "Managing now" : a.name || undefined}>{accountLabel(a)}</MenuItem>)}</MenuSection>}
         {data.accounts.length > 0 && <MenuSeparator />}
         <MenuItem id="manage" icon={RiGroupLine}>{data.accounts.length ? "Manage accounts" : "Add an account"}</MenuItem>
       </Menu>
@@ -119,37 +188,20 @@ function AccountSwitcher() {
   );
 }
 
-function Search({ isOpen, onOpenChange, toggleTheme }: { isOpen: boolean; onOpenChange: (open: boolean) => void; toggleTheme: () => void }) {
-  const { data, media, go, edit, switchAccount } = useStore();
-  const others = data.accounts.filter((a) => a.id !== data.accountId);
+function Search({ onClose }: { onClose: () => void }) {
+  const { data, media, go, edit, compose, switchAccount } = useStore();
+  const { resolved, setTheme } = useTheme();
+  const has = Boolean(data.accountId);
   return (
-    <CommandPalette isOpen={isOpen} onOpenChange={onOpenChange} shortcut="k" aria-label="Search InstaDM" placeholder="Search pages, auto-DMs, reels, accounts" renderEmptyState={() => "Nothing found"}>
-      <CommandGroup title="Go to">
-        {PAGES.map((p) => <CommandItem key={p.id} id={p.id} icon={p.icon} onAction={() => go(p.id)}>{p.label}</CommandItem>)}
-      </CommandGroup>
-      <CommandGroup title="Actions">
-        {data.accountId && <CommandItem id="new" icon={RiAddLine} keywords={["create", "add"]} onAction={() => edit(blankAutomation())}>New auto-DM</CommandItem>}
-        <CommandItem id="theme" icon={RiMoonLine} keywords={["dark", "light", "theme"]} onAction={toggleTheme}>Switch light or dark mode</CommandItem>
-      </CommandGroup>
-      {data.automations.length > 0 && (
-        <CommandGroup title="Auto-DMs">
-          {data.automations.map((a) => <CommandItem key={a.id} id={`auto-${a.id}`} icon={RiFlashlightLine} keywords={a.trigger.keywords} onAction={() => edit(a)}>{a.name}</CommandItem>)}
-        </CommandGroup>
-      )}
-      {others.length > 0 && (
-        <CommandGroup title="Accounts">
-          {others.map((a) => <CommandItem key={a.id} id={`acct-${a.id}`} icon={RiGroupLine} onAction={() => switchAccount(a.id)}>{`Switch to ${accountLabel(a)}`}</CommandItem>)}
-        </CommandGroup>
-      )}
-      {media.items.length > 0 && (
-        <CommandGroup title="Reels">
-          {media.items.map((m) => (
-            <CommandItem key={m.id} id={`reel-${m.id}`} icon={RiFilmLine} keywords={[m.caption ?? ""]} onAction={() => edit(autosForMedia(data.automations, m.id).find((a) => a.scope === "media") ?? blankAutomation(m))}>
-              {captionShort(m, 70)}
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      )}
-    </CommandPalette>
+    <CommandPalette label="Search InstaDM" placeholder="Search pages, auto-DMs, reels" onClose={onClose} groups={[
+      { title: "Go to", items: Object.entries(PAGES).map(([id, p]) => ({ id, label: p.label, icon: p.icon, run: () => go(id as View) })) },
+      { title: "Actions", items: [
+        ...(has ? [{ id: "new-auto", label: "New auto-DM", icon: RiAddLine, words: "create add", run: () => edit(blankAutomation()) }, { id: "new-post", label: "Schedule a post", icon: RiCalendarScheduleLine, words: "create add youtube reel", run: () => compose(true) }] : []),
+        { id: "theme", label: resolved === "dark" ? "Use light mode" : "Use dark mode", icon: resolved === "dark" ? RiSunLine : RiMoonLine, words: "theme", run: () => setTheme(resolved === "dark" ? "light" : "dark") },
+      ] },
+      { title: "Auto-DMs", items: data.automations.map((a) => ({ id: `auto-${a.id}`, label: a.name, icon: RiFlashlightLine, words: [...a.trigger.keywords, scopeSummary(a)].join(" "), run: () => edit(a) })) },
+      { title: "Accounts", items: data.accounts.filter((a) => a.id !== data.accountId).map((a) => ({ id: `acct-${a.id}`, label: `Switch to ${accountLabel(a)}`, icon: RiGroupLine, run: () => switchAccount(a.id) })) },
+      { title: "Reels", items: media.items.map((m) => ({ id: `reel-${m.id}`, label: captionShort(m, 70), icon: RiFilmLine, words: m.caption, run: () => edit(autosForMedia(data.automations, m.id).find((a) => a.scope === "media") ?? blankAutomation(m)) })) },
+    ]} />
   );
 }

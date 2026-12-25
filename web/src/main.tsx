@@ -1,17 +1,17 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { ThemeProvider, Toaster } from "@windesign-ds/react";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ThemeProvider, Toaster } from "./ui";
 import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ThemeProvider defaultTheme="system">
+    <ThemeProvider>
       <ErrorBoundary>
         <App />
       </ErrorBoundary>
-      <Toaster position="bottom-end" />
+      <Toaster />
     </ThemeProvider>
   </StrictMode>,
 );

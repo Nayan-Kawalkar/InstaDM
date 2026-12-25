@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { Button, Card, EmptyState, SearchField, Select, SelectItem, toast } from "@windesign-ds/react";
 import { RiPulseLine, RiRefreshLine, RiSearchLine } from "@remixicon/react";
 import { errorText } from "../api";
 import { ActivityFeed } from "../components/ActivityFeed";
-import { PageHeader } from "../components/common";
+import { PageHeader, Toolbar } from "../components/common";
 import { useStore } from "../store";
 import type { ActivityEvent } from "../types";
+import { Button, Card, EmptyState, SearchField, Select, toast } from "../ui";
 
 const FILTERS: Record<string, [string, (e: ActivityEvent) => boolean]> = {
   all: ["Everything", () => true],
@@ -40,7 +40,7 @@ export function Activity() {
     setBusy(true);
     try {
       await reload();
-      toast.success("Up to date", { timeout: 2000 });
+      toast.success("Up to date");
     } catch (e) {
       toast.error("Couldn't refresh", { description: errorText(e) });
     }
@@ -52,26 +52,24 @@ export function Activity() {
 
   return (
     <>
-      <PageHeader title="Activity" description="What the bot did, most recent first. If something failed, Instagram's reason is shown." actions={
+      <PageHeader title="Activity" description="Everything the bot did, newest first. If something failed, the reason is shown." actions={
         <>
           {all.length > 0 && <Button variant="tertiary" onPress={clear}>Clear</Button>}
           <Button variant="secondary" leadingIcon={RiRefreshLine} isPending={busy} onPress={refresh}>Refresh</Button>
         </>
       } />
       {all.length === 0 ? (
-        <EmptyState variant="ruled" icon={RiPulseLine} title="No activity yet" description="Comment your keyword on a reel from a second account to try it out." />
+        <EmptyState icon={RiPulseLine} title="No activity yet" description="Comment your keyword on a reel from a second account to try it out." />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <Select aria-label="Show" value={filter} onChange={(k) => k && setFilter(String(k))} className="w-full sm:w-56">
-              {Object.entries(FILTERS).map(([id, [label, match]]) => <SelectItem key={id} id={id}>{`${label} (${all.filter(match).length})`}</SelectItem>)}
-            </Select>
-            <SearchField aria-label="Search activity" placeholder="Search a person or auto-DM" value={query} onChange={setQuery} className="w-full sm:w-72" />
-          </div>
-          {rows.length === 0 && <EmptyState variant="ruled" icon={RiSearchLine} title="No matches" description="Nothing recent fits this filter." />}
+          <Toolbar>
+            <Select aria-label="Show" value={filter} onChange={setFilter} className="w-full sm:w-52" options={Object.entries(FILTERS).map(([id, [label, match]]) => ({ id, label: `${label} (${all.filter(match).length})` }))} />
+            <SearchField aria-label="Search activity" placeholder="Search a person or auto-DM" value={query} onChange={setQuery} className="w-full sm:w-64" />
+          </Toolbar>
+          {rows.length === 0 && <EmptyState icon={RiSearchLine} title="No matches" description="Nothing recent fits this filter." />}
           {[...days].map(([key, events]) => (
             <section key={key} className="flex flex-col gap-2">
-              <h2 className="text-body-md-strong text-fg-secondary">{dayName(key)}</h2>
+              <h2 className="font-display text-lg font-semibold">{dayName(key)}</h2>
               <Card><ActivityFeed events={events} /></Card>
             </section>
           ))}
