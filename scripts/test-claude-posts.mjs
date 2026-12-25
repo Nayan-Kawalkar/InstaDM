@@ -4,13 +4,15 @@ process.env.IG_USER_ID = "999"; process.env.IG_ACCESS_TOKEN = "IGAA-one"; proces
 process.env.GOOGLE_CLIENT_ID = "a"; process.env.GOOGLE_CLIENT_SECRET = "b"; process.env.STATS_TIMEZONE = "Asia/Kolkata";
 for (const k of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "VERCEL"]) delete process.env[k];
 
+import crypto from "node:crypto";
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(5000, 7)]);
-let n = 0, copies = [], deleted = [], privateFile = false;
+let n = 0, copies = [], deleted = [], privateFile = false, blobs = [];
 globalThis.fetch = async (url, o = {}) => {
   const u = new URL(url);
   if (u.hostname === "drive.usercontent.google.com") return privateFile ? new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } }) : new Response(mp4, { headers: { "content-type": "application/octet-stream", "content-length": String(mp4.length) } });
   if (u.hostname === "vercel.com") {
     if (u.pathname.endsWith("/delete")) { deleted.push(...JSON.parse(o.body).urls); return Response.json({}); }
+    if (!o.method || o.method === "GET") return Response.json({ blobs: blobs.filter((b) => b.pathname.startsWith(u.searchParams.get("prefix"))).map((b) => ({ ...b, size: 2048, uploadedAt: new Date().toISOString() })), hasMore: false });
     await new Response(o.body).arrayBuffer();
     const path = u.searchParams.get("pathname").replace(".mp4", `-${++n}.mp4`); copies.push(path);
     return Response.json({ url: "https://store123.public.blob.vercel-storage.com/" + path, downloadUrl: "x", pathname: path, contentType: "x", contentDisposition: "x", etag: "x" });
@@ -105,6 +107,33 @@ check("fixing it only changes the failed platform", p.find((x) => x.id === ig.id
 await store.putPost("999", { ...(await store.getPost("999", ig.id)), status: "published" }); await store.putPost("999", { ...(await store.getPost("999", yt.id)), status: "failed", error: "x" });
 const now = await call("publish_post_now", { account: AI, id }); p = await rows();
 check("post now retries only the failed one", now.posting && p.find((x) => x.id === ig.id).status === "published" && Date.parse(p.find((x) => x.id === yt.id).at) <= Date.now(), now);
+
+// files from Claude's computer
+const permission = (r) => { const t = r.run.match(/vercel_blob_client_store123_([\w+/=]+)/)[1], [sig, body] = Buffer.from(t, "base64").toString().split("."); return { valid: sig === crypto.createHmac("sha256", process.env.BLOB_READ_WRITE_TOKEN).update(body).digest("hex"), ...JSON.parse(Buffer.from(body, "base64")) }; };
+const up = await call("upload_file", { account: AI, use: "post", filename: "C:\\Videos\\My \"best\" $(clip).MP4" }), may = permission(up);
+check("an upload permission covers one new file, for an hour", may.valid && /^posts\/999\/[0-9a-f]{18}\/My-best-clip\.mp4$/.test(may.pathname) && !may.allowOverwrite && may.allowedContentTypes.join() === "video/mp4" && may.validUntil <= Date.now() + 3600_000 && up.run.includes(encodeURIComponent(may.pathname)) && !up.run.includes(process.env.BLOB_READ_WRITE_TOKEN), [up, may]);
+const mine = "https://store123.public.blob.vercel-storage.com/" + may.pathname;
+const auto = await call("save_auto_dm", { account: AI, name: "Guide", keywords: ["guide"], links: [{ title: "Guide", url: "https://a.example/g" }] });
+check("an auto-DM can be made before its post, switched off", auto.saved?.enabled === false && /auto_dm_id/.test(auto.note), auto);
+const whole = await call("schedule_post", { account: AI, files: [mine], caption: "Comment GUIDE", at: later(80), auto_dm_id: auto.saved?.id });
+check("an uploaded video goes to both platforms with its auto-DM", Object.keys(whole.saved?.platforms ?? {}).length === 2 && whole.saved.auto_dm_id === auto.saved.id, whole);
+const pdf = permission(await call("upload_file", { account: AI, use: "resource", filename: "Guide.pdf" }));
+blobs = [{ pathname: pdf.pathname, url: "https://store123.public.blob.vercel-storage.com/" + pdf.pathname }];
+await call("save_auto_dm", { account: AI, id: auto.saved.id, links: [{ title: "Guide", url: blobs[0].url }] });
+const res = await call("list_resources", { account: AI }), used = await call("delete_resource", { account: AI, url: blobs[0].url });
+check("a resource is listed with its auto-DM and can't be deleted while used", pdf.pathname.startsWith("resources/999/") && res[0]?.name === "Guide.pdf" && res[0].sent_by.join() === "Guide" && /still sends/.test(used.error), [res, used]);
+check("another brand's Claude can't delete it", (await call("delete_resource", { account: GYM, url: blobs[0].url }, gymKey)).error && (await call("upload_file", { account: AI, use: "post", filename: "a.mp4" }, gymKey)).error);
+await call("save_auto_dm", { account: AI, id: auto.saved.id, links: [{ url: "https://a.example/g" }] });
+check("once unused it can be deleted", (await call("delete_resource", { account: AI, url: blobs[0].url })).deleted === "Guide.pdf" && deleted.includes(blobs[0].url));
+check("web pages, scripts and nameless files are refused", (await Promise.all(["x.html", "x.svg", "x.exe", "x.constructor", "x"].map((filename) => call("upload_file", { account: AI, use: "resource", filename })))).every((r) => /ending in/.test(r.error)));
+
+// settings and numbers
+const set = await call("change_settings", { account: AI, posting_times: ["18:00", "08:15"] });
+check("posting times change, and only valid ones", set.posting_times?.join() === "08:15,18:00" && set.send_links_if_follow_unknown === true && (await call("change_settings", { account: AI, posting_times: ["25:00"] })).error && (await store.getSettings("999")).postingTimes.length === 2 && (await store.getSettings(gym)).postingTimes.join() === "09:00,19:30", set);
+await store.incrStat("999", auto.saved.id, "delivered");
+const won = await call("get_results", { account: AI, days: 7 });
+check("daily results name the auto-DM", won.at(-1)?.auto_dms.some((x) => x.name === "Guide" && x.delivered === 1), won);
+check("YouTube numbers need a channel", /no YouTube/.test((await call("list_youtube_videos", { account: "New One" })).error));
 
 // delete
 const gone = await call("delete_post", { account: AI, id: d3.saved.id });

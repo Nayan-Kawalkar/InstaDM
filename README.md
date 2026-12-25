@@ -111,7 +111,9 @@ Limits: 100 uploads a day for the whole project, one video of up to 500 MB per p
 
 Dashboard → **Brands → Own Claude → Connect** gives one Claude account one brand; it can't see the others. **Claude for every brand** opens them all. Run the command it shows. Claude can then see the schedule, plan, move, post or delete posts, list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on the brands its key opens. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off** revokes the key at once.
 
-To schedule, give Claude a Google Drive link (shared with **Anyone with the link**), a caption and a time, or say "the next free time". It goes to the brand's Instagram and YouTube unless you name one. Claude is told to show you the brand, time and caption before saving. Drive links need Vercel Blob storage.
+Claude can also upload a video, or a resource such as a PDF, from the computer it runs on, set the posting times, and read daily results and YouTube numbers. It can make the auto-DM for a post before that post is up; it switches on when the post is published.
+
+To schedule, give Claude a file on your computer or a Google Drive link (shared with **Anyone with the link**), a caption and a time, or say "the next free time". It goes to the brand's Instagram and YouTube unless you name one. Claude is told to show you the brand, time and caption before saving. Uploads and Drive links need Vercel Blob storage (Public access).
 
 ## Step 1 — Switch to a Professional account
 Instagram app → Settings → Account type and tools → **Switch to professional account** → choose **Creator** (free, reversible).
