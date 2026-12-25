@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { RiAddLine, RiArrowLeftSLine, RiArrowRightSLine } from "@remixicon/react";
-import { sortTime, timeOf, typeName, type Post } from "./types";
+import { bundleName, bundleTime, lead, platformOf, PLATFORM, timeOf, type Bundle, type Post } from "./types";
 import { Button, Card } from "../ui";
 
 const DOT: Record<Post["status"], string> = { draft: "bg-fg-3", scheduled: "bg-accent", publishing: "bg-accent", published: "bg-good", failed: "bg-bad" };
 
 /** A month of posts. Weeks start on Monday. */
-export function Month({ posts, onOpen, onNew }: { posts: Post[]; onOpen: (p: Post) => void; onNew: (day: Date) => void }) {
+export function Month({ posts, onOpen, onNew }: { posts: Bundle[]; onOpen: (b: Bundle) => void; onNew: (day: Date) => void }) {
   const [first, setFirst] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const step = (by: number) => setFirst(new Date(first.getFullYear(), first.getMonth() + by, 1));
-  const lead = (first.getDay() + 6) % 7;
+  const blank = (first.getDay() + 6) % 7;
   const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-  const cells = Array.from({ length: Math.ceil((lead + days) / 7) * 7 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), i - lead + 1));
+  const cells = Array.from({ length: Math.ceil((blank + days) / 7) * 7 }, (_, i) => new Date(first.getFullYear(), first.getMonth(), i - blank + 1));
   const today = new Date(new Date().toDateString()).getTime();
   const title = first.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   return (
@@ -28,7 +28,7 @@ export function Month({ posts, onOpen, onNew }: { posts: Post[]; onOpen: (p: Pos
       <ol className="grid grid-cols-7">
         {cells.map((d) => {
           const inMonth = d.getMonth() === first.getMonth();
-          const list = posts.filter((p) => sortTime(p) && new Date(sortTime(p)).toDateString() === d.toDateString()).sort((a, b) => sortTime(a) - sortTime(b));
+          const list = posts.filter((b) => bundleTime(b) && new Date(bundleTime(b)).toDateString() === d.toDateString()).sort((a, b) => bundleTime(a) - bundleTime(b));
           const name = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
           return (
             <li key={d.toISOString()} aria-label={name} className={`group flex min-h-28 min-w-0 flex-col gap-1 border-t border-r p-1.5 nth-[7n]:border-r-0 ${inMonth ? "" : "bg-sunken"}`}>
@@ -36,13 +36,16 @@ export function Month({ posts, onOpen, onNew }: { posts: Post[]; onOpen: (p: Pos
                 <span className={`grid size-6 place-items-center rounded-full text-sm ${d.getTime() === today ? "bg-accent text-white" : inMonth ? "text-fg" : "text-fg-2"}`}>{d.getDate()}</span>
                 {d.getTime() >= today && <span className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Button size="xs" iconOnly variant="tertiary" leadingIcon={RiAddLine} aria-label={`Schedule a post on ${name}`} onPress={() => onNew(d)} /></span>}
               </span>
-              {list.map((p) => (
-                <button key={p.id} type="button" onClick={() => onOpen(p)} title={p.title || p.caption || typeName(p)} aria-label={`${typeName(p)} at ${timeOf(new Date(sortTime(p)).toISOString())}, ${p.status}: ${(p.title || p.caption).slice(0, 60)}`}
+              {list.map((b) => {
+                const p = lead(b), time = timeOf(new Date(bundleTime(b)).toISOString()), where = b.map((x) => PLATFORM[platformOf(x)]).join(" and ");
+                return (
+                <button key={p.id} type="button" onClick={() => onOpen(b)} title={`${bundleName(b)} (${where})`} aria-label={`${where} at ${time}, ${p.status}: ${bundleName(b).slice(0, 60)}`}
                   className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm bg-muted px-1.5 py-1 text-start text-xs text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
                   <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[p.status]}`} />
-                  <span className="truncate">{timeOf(new Date(sortTime(p)).toISOString())} {p.title || p.caption || typeName(p)}</span>
+                  <span className="truncate">{time} {bundleName(b)}</span>
                 </button>
-              ))}
+                );
+              })}
             </li>
           );
         })}

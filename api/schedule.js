@@ -2,7 +2,7 @@
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
 import { matchAccount } from "../lib/accounts.js";
-import { deleteFiles, deletePost, lastTick, publishNow, savePosts, uploadsReady } from "../lib/posts.js";
+import { deleteFiles, deletePost, forEach, lastTick, publishNow, savePosts, uploadsReady } from "../lib/posts.js";
 import { getPosts, storageConfigured } from "../lib/store.js";
 import { getChannel, youtubeReady } from "../lib/youtube.js";
 
@@ -28,6 +28,7 @@ export async function GET(request) {
 }
 
 // POST { account, action: "save" | "delete" | "publishNow" | "discardFiles", ... }
+// A post for both platforms is two posts, so delete and publishNow take `ids`.
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));
   try {
@@ -36,16 +37,17 @@ export async function POST(request) {
     const acct = matchAccount(who.accounts, body.account);
     if (!acct) return json({ error: "Account not found" }, 404);
     if (process.env.VERCEL && !storageConfigured()) return json({ error: "Connect storage first, or this won't be saved." }, 409);
+    const ids = [body.ids ?? body.id ?? []].flat().slice(0, 2);
     let r = {};
     switch (body.action) {
       case "save":
-        r = await savePosts(acct, body.posts ?? [body.post ?? {}]);
+        r = await savePosts(acct, body.posts ?? [body.post ?? {}], [body.remove ?? []].flat().slice(0, 2));
         break;
       case "publishNow":
-        r = await publishNow(acct, String(body.id ?? ""));
+        r = await forEach(ids, (id) => publishNow(acct, id));
         break;
       case "delete":
-        r = await deletePost(acct, String(body.id ?? ""));
+        r = await forEach(ids, (id) => deletePost(acct, id));
         break;
       case "discardFiles": // uploaded, then removed from the form
         await deleteFiles(acct.id, (body.urls ?? []).filter((u) => URL.canParse(u)).map((url) => ({ url })));

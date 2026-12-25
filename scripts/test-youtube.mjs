@@ -34,6 +34,12 @@ globalThis.fetch = async (url, o = {}) => {
     if (b.get("grant_type") === "authorization_code") return b.get("code") === "badsecret" ? J({ error: "invalid_client" }, 401) : b.get("code") === "good" ? J({ access_token: "at", refresh_token: "secret-refresh-" + g.channel, scope: g.scope }) : J({ error: "invalid_grant" }, 400);
     return g.refresh?.() ?? J({ access_token: "at-" + b.get("refresh_token") });
   }
+  if (u.pathname === "/youtube/v3/channels" && u.searchParams.get("part").includes("statistics")) return J({ items: [{ id: "UC1", snippet: { title: "Chan UC1" }, statistics: { subscriberCount: "120", viewCount: "9000", videoCount: "3" }, contentDetails: { relatedPlaylists: { uploads: "UU1" } } }] });
+  if (u.pathname === "/youtube/v3/playlistItems") return g.noVideos ? yerr("playlistNotFound", 404) : J({ items: ["a", "b", "c"].map((videoId) => ({ contentDetails: { videoId } })), nextPageToken: "more" });
+  if (u.pathname === "/youtube/v3/videos") return J({ items: [
+    { id: "a", snippet: { title: "Public one", publishedAt: "2029-12-01T00:00:00Z" }, status: { privacyStatus: "public" }, statistics: { viewCount: "500", likeCount: "20", commentCount: "3" }, contentDetails: { duration: "PT1H2M3S" } },
+    { id: "b", snippet: { title: "Later", publishedAt: "2029-12-01T00:00:00Z" }, status: { privacyStatus: "private", publishAt: "2030-02-01T00:00:00Z" }, statistics: { viewCount: "0" }, contentDetails: { duration: "PT45S" } },
+    { id: "c", snippet: { title: "Bad", publishedAt: "2029-12-01T00:00:00Z" }, status: { privacyStatus: "private", uploadStatus: "rejected" } }] });
   if (u.pathname === "/youtube/v3/channels") return J({ items: g.channel ? [{ id: g.channel, snippet: { title: "Chan " + g.channel, thumbnails: {} } }] : [] });
   if (u.pathname === "/upload/youtube/v3/videos") {
     const no = g.start?.(); if (no) return no;
@@ -149,6 +155,36 @@ clock += 31 * MIN; await posts.tick(); await advanceTo(clock + 5 * MIN);
 check("YouTube first, and the file is kept for Instagram", okBoth.posts.length === n + 2 && !("session" in okBoth.posts[0]) && g.videos.length === 1 && !g.igPublished && g.deleted === 0);
 await posts.tick(); await advanceTo(clock + 30 * MIN);
 check("then Instagram, and then the file is deleted", g.igPublished === 1 && g.deleted === 1);
+
+const halves = async () => { const l = await store.getPosts("999"), group = l[l.length - 1] && l.find((x) => x.group === gid) && gid; return l.filter((x) => x.group === group && group); };
+const gid = okBoth.posts.find((x) => x.group)?.group;
+check("both halves are linked", (await halves()).length === 2 && new Set((await halves()).map((x) => x.platform)).size === 2);
+
+// ---- editing one post on both ----
+reset(); const vid = (o) => ({ at: inMin(300), files: [{ url: file[0].url.replace("abc", "edit"), type: "video" }], ...o });
+const save = async (b) => { const r = await ask({ account: "999", action: "save", ...b }); return { status: r.status, posts: (await r.json()).posts?.filter((x) => x.files[0]?.url.includes("edit") && x.status !== "published") }; };
+let two = (await save({ posts: [{ ...video(vid()), platform: "instagram" }, video(vid())] })).posts;
+const ig2 = two.find((x) => x.platform === "instagram"), yt2 = two.find((x) => x.platform === "youtube");
+check("two of the same platform are refused", (await save({ posts: [video(vid()), video(vid())] })).status === 400);
+two = (await save({ posts: [{ ...ig2, caption: "New" }, { ...yt2, caption: "New", title: "New title" }] })).posts;
+check("editing changes both and keeps them linked", two.length === 2 && two.every((x) => x.caption === "New" && x.group === ig2.group));
+two = (await save({ posts: [{ ...ig2, caption: "Only here" }], remove: [yt2.id] })).posts;
+check("unticking YouTube removes that half and keeps the file", two.length === 1 && two[0].platform === "instagram" && g.deleted === 0);
+two = (await save({ posts: [two[0], video(vid({ group: two[0].group }))] })).posts;
+check("ticking it again links a new half", two.length === 2 && new Set(two.map((x) => x.group)).size === 1);
+await ask({ account: "999", action: "publishNow", ids: two.map((x) => x.id) }); await advanceTo(clock + 3 * MIN);
+check("post now sends both", g.igPublished === 1 && g.videos.length === 1 && g.deleted === 1);
+two = (await save({ posts: [{ ...video(vid()), platform: "instagram" }, video(vid())] })).posts; await ask({ account: "999", action: "delete", ids: two.map((x) => x.id) });
+check("delete removes both, and the file", (await store.getPosts("999")).every((x) => !two.some((y) => y.id === x.id)) && g.deleted === 2);
+
+// ---- the YouTube page ----
+const mediaApi = await import("../api/media.js"), vids = (acct, cookie) => mediaApi.GET(new Request("http://localhost/api/media?platform=youtube&account=" + acct, { headers: { cookie } }));
+let list = await (await vids("999", owner)).json();
+check("videos come with their numbers and state", list.channel.subscribers === 120 && list.after === "more" && list.items.map((x) => x.state).join() === "public,scheduled,refused" && list.items[0].views === 500 && list.items[0].seconds === 3723 && list.items[1].likes === null && list.items[1].timestamp.startsWith("2030-02"));
+g.noVideos = true; const none = await (await vids("999", owner)).json(); g.noVideos = false;
+g.refresh = () => J({ error: "invalid_grant" }, 400); const ended = await vids("999", owner); g.refresh = null;
+check("no videos, no channel and lost access are handled", none.items.length === 0 && (await (await vids("5551", second)).json()).channel === null && ended.status === 502 && /Connect the channel again/.test((await ended.json()).error));
+check("you can't see another account's channel", (await vids("999", second)).status === 404 && (await vids("999", "")).status === 401);
 
 // ---- disconnecting ----
 const off = (acct, cookie) => api.POST(new Request("http://localhost/api/youtube", { method: "POST", headers: { cookie }, body: JSON.stringify({ account: acct }) }));

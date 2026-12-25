@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { fromDate, getLocalTimeZone, now as nowIn } from "@internationalized/date";
-import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiDeleteBinLine, RiUploadCloud2Line } from "@remixicon/react";
+import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiDeleteBinLine, RiInstagramLine, RiUploadCloud2Line, RiYoutubeLine } from "@remixicon/react";
 import { api, errorText } from "../api";
 import { useStore } from "../store";
 import { Thumb } from "./Thumb";
 import { FileProblem, uploadFile, type Use } from "./upload";
-import { isYouTube, timeOf, typeName, type Channel, type PostDraft, type PostFile } from "./types";
+import { PLATFORM, timeOf, typeName, type Channel, type Platform, type Post, type PostDraft, type PostFile } from "./types";
 import { DateTimePicker } from "../ui/date";
-import { Alert, Button, Checkbox, Disclosure, Input, ProgressBar, Segmented, Select, Textarea, Workspace, cx } from "../ui";
+import { Alert, Button, Checkbox, Disclosure, Input, ProgressBar, Segmented, Select, Switch, Textarea, Workspace, cx } from "../ui";
 
 const MAX_FILES = 10;
 const ZONE = getLocalTimeZone();
@@ -26,7 +26,9 @@ function quickTimes() {
     .map(([day, d]) => ({ label: `${day}, ${timeOf((d as Date).toISOString())}`, iso: (d as Date).toISOString() }));
 }
 
-interface Targets { instagram: boolean; youtube: boolean }
+type Targets = Record<Platform, boolean>;
+/** A YouTube title from the caption, until someone writes their own. */
+const titleFrom = (caption: string) => caption.split("\n").find((l) => l.trim())?.replace(/[<>]/g, "").replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, "").trim().slice(0, 100) ?? "";
 
 function problems(d: PostDraft, to: Targets) {
   const e: string[] = [];
@@ -49,7 +51,8 @@ interface Props {
   uploads: boolean;
   channel: Channel | null;
   onConnect: () => void;
-  save: (posts: PostDraft[], asDraft: boolean) => Promise<boolean>;
+  /** `remove` has the saved halves for platforms that were unticked. */
+  save: (posts: Partial<Post>[], remove: string[], asDraft: boolean) => Promise<boolean>;
   remove: () => Promise<boolean>;
   discardFiles: (urls: string[]) => void;
   onClose: () => void;
@@ -58,11 +61,18 @@ interface Props {
 export function PostForm({ start, wasScheduled, uploads, channel, onConnect, save, remove, discardFiles, onClose }: Props) {
   const { data, confirm } = useStore();
   const [d, setD] = useState(start);
-  // A new post can go to both. A saved one belongs to one of them.
-  const [to, setTo] = useState<Targets>({ instagram: !isYouTube(start), youtube: isYouTube(start) });
-  const story = to.instagram && d.kind === "story";
+  const editing = Object.keys(start.ids).length > 0;
+  const canYouTube = Boolean((channel && uploads) || start.ids.youtube) && !start.done.includes("youtube");
+  // A new post goes to both unless someone says otherwise.
+  const [want, setWant] = useState<Targets>(editing ? { instagram: Boolean(start.ids.instagram), youtube: Boolean(start.ids.youtube) } : { instagram: true, youtube: canYouTube });
+  const [ownTitle, setOwnTitle] = useState(Boolean(start.title));
+  const title = ownTitle ? (d.title ?? "") : titleFrom(d.caption);
+  const story = want.instagram && d.kind === "story";
+  // YouTube takes one video. Photos, carousels and stories go to Instagram only.
+  const skipped = want.instagram && want.youtube && (story ? "Stories only go to Instagram." : d.files.length > 1 || d.files.some((f) => f.type !== "video") ? "YouTube takes one video, so this goes to Instagram only." : "");
+  const to: Targets = { instagram: want.instagram, youtube: want.youtube && !skipped };
   const use: Use = story ? "story" : to.instagram ? "post" : "youtube";
-  const maxFiles = story || to.youtube ? 1 : MAX_FILES;
+  const maxFiles = story || !want.instagram ? 1 : MAX_FILES;
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState<"" | "draft" | "schedule">("");
   const [uploading, setUploading] = useState<{ name: string; percent?: number } | null>(null);
@@ -74,7 +84,8 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
   const uploaded = useRef<string[]>([]); // by this form, so they can be cleaned up
   const set = (patch: Partial<PostDraft>) => setD((x) => ({ ...x, ...patch }));
   const isVideo = d.files.length === 1 && d.files[0].type === "video";
-  const dirty = Boolean(uploading) || JSON.stringify(d) !== JSON.stringify(start);
+  const [startWant] = useState(want);
+  const dirty = Boolean(uploading) || want.instagram !== startWant.instagram || want.youtube !== startWant.youtube || JSON.stringify(d) !== JSON.stringify(start);
 
   useEffect(() => {
     if (!dirty) return;
@@ -92,7 +103,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
     if (uploading) return;
     const files = [...list].slice(0, maxFiles - d.files.length);
     const failed: string[] = [];
-    if (files.length < list.length) failed.push(to.youtube ? "YouTube takes one video at a time." : story ? "A story can have one photo or video." : `A post can have up to ${MAX_FILES} photos and videos.`);
+    if (files.length < list.length) failed.push(!want.instagram ? "YouTube takes one video at a time." : story ? "A story can have one photo or video." : `A post can have up to ${MAX_FILES} photos and videos.`);
     for (const f of files) {
       if (abort.current.signal.aborted) return;
       setUploading({ name: f.name, percent: 0 });
@@ -153,15 +164,17 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
     onClose();
   }
   async function submit(asDraft: boolean) {
-    const list = asDraft ? [] : problems(d, to);
+    const list = asDraft ? [] : problems({ ...d, title }, to);
     show(list);
     if (list.length) return;
     if (asDraft && wasScheduled && !(await confirm({ title: "Turn this into a draft?", body: "It won't be posted until you schedule it again.", action: "Make it a draft" }))) return;
     setBusy(asDraft ? "draft" : "schedule");
-    const posts: PostDraft[] = [];
-    if (to.instagram || !to.youtube) posts.push({ ...d, platform: "instagram" });
-    if (to.youtube) posts.push({ ...d, platform: "youtube", kind: "post" });
-    if (await save(posts, asDraft)) {
+    const { ids, done: _, ...shared } = d;
+    const posts: Partial<Post>[] = [];
+    if (to.instagram || !to.youtube) posts.push({ ...shared, platform: "instagram", id: ids.instagram });
+    if (to.youtube) posts.push({ ...shared, title, platform: "youtube", kind: "post", id: ids.youtube });
+    const remove = Object.values(ids).filter((id) => !posts.some((p) => p.id === id));
+    if (await save(posts, remove, asDraft)) {
       cleanUp(d.files);
       onClose();
     } else setBusy("");
@@ -171,10 +184,10 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
   const full = d.files.length >= maxFiles;
 
   return (
-    <Workspace title={d.id ? "Edit post" : "Schedule a post"} onClose={() => void close()}
+    <Workspace title={editing ? "Edit post" : "Schedule a post"} onClose={() => void close()}
         footer={
           <>
-            {d.id && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
+            {editing && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
             <Button variant="secondary" isDisabled={Boolean(uploading) || busy === "schedule"} isPending={busy === "draft"} onPress={() => submit(true)}>Save draft</Button>
             <Button isDisabled={Boolean(uploading) || busy === "draft"} isPending={busy === "schedule"} onPress={() => submit(false)}>Schedule</Button>
           </>
@@ -183,17 +196,18 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
         <div ref={top} className="mx-auto grid max-w-5xl items-start gap-10 px-4 py-6 sm:px-8 sm:py-9 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="flex min-w-0 flex-col gap-7">
             {errors.length > 0 && <Alert tone="danger" title="Please check this" announce="assertive"><ul className="list-disc ps-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
-            {d.id ? null : (
-              <section aria-label="Where to post" className="flex flex-col gap-2">
-                <h3 className="text-sm font-medium text-fg">Post to</h3>
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                  <Checkbox isSelected={to.instagram} onChange={(instagram) => setTo({ ...to, instagram })}>Instagram</Checkbox>
-                  <Checkbox isSelected={to.youtube} isDisabled={!channel} onChange={(youtube) => { setTo({ ...to, youtube }); if (youtube) set({ kind: "post" }); }}>{channel ? `YouTube (${channel.title})` : "YouTube"}</Checkbox>
-                  {!channel && <Button size="xs" variant="secondary" onPress={onConnect}>Connect YouTube</Button>}
-                </div>
-              </section>
-            )}
-            {to.instagram && !to.youtube && <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />}
+            <section aria-label="Where to post" className="flex flex-col gap-2.5">
+              <h3 className="text-sm font-medium text-fg">Post to</h3>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <PlatformBox id="instagram" name={data.account.ok ? "@" + data.account.username : "Not connected"} done={start.done.includes("instagram")} on={want.instagram} onChange={(instagram) => setWant({ ...want, instagram })} />
+                <PlatformBox id="youtube" name={channel?.title ?? "Not connected"} done={start.done.includes("youtube")} on={to.youtube} isDisabled={!canYouTube || Boolean(skipped)} onChange={(youtube) => setWant({ ...want, youtube })} />
+              </div>
+              {skipped ? <p className="text-sm text-fg-2">{skipped}</p>
+                : !start.done.includes("youtube") && (!channel ? <p className="flex flex-wrap items-center gap-2 text-sm text-fg-2">Connect your channel to post to both at once. <Button size="xs" variant="secondary" onPress={onConnect}>Connect YouTube</Button></p>
+                  : !uploads && <p className="text-sm text-fg-2">YouTube needs file storage. {data.owner ? "Connect Blob storage in Vercel, then you can post to both at once." : "Ask the owner of this InstaDM to connect it."}</p>)}
+              {want.instagram && !data.account.ok && <Alert tone="warning" title="Instagram isn't connected">The Instagram post will fail unless you update the token in Accounts before it's due.</Alert>}
+            </section>
+            {want.instagram && <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />}
 
             <section aria-label="Photos and videos" className="flex flex-col gap-3">
               {d.files.length > 0 && (
@@ -218,9 +232,9 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
                 <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}
                   className={cx("flex flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-9 text-center transition-colors", over ? "border-accent bg-accent-soft" : "border-line-strong")}>
                   <RiUploadCloud2Line aria-hidden className="size-6 text-fg-2" />
-                  <p className="text-sm text-fg-2">{story ? "One photo, or a video up to 60 seconds." : use === "youtube" ? "One video, up to 500 MB. Vertical videos up to 3 minutes become Shorts." : to.youtube ? "One video, up to 15 minutes and 300 MB. It becomes a reel, and a Short if it's vertical and up to 3 minutes." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
+                  <p className="text-sm text-fg-2">{story ? "One photo, or a video up to 60 seconds." : use === "youtube" ? "One video, up to 500 MB. Vertical videos up to 3 minutes become Shorts." : want.youtube ? "One video goes to both: up to 15 minutes and 300 MB. Photos and carousels go to Instagram only." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
                   <Button size="sm" variant="secondary" onPress={() => picker.current?.click()}>{d.files.length ? "Add more" : "Choose files"}</Button>
-                  <input ref={picker} type="file" hidden multiple={maxFiles > 1} accept={to.youtube ? "video/mp4,video/quicktime,.mov,.mp4" : "image/*,video/mp4,video/quicktime,.mov,.mp4"} onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ""; }} />
+                  <input ref={picker} type="file" hidden multiple={maxFiles > 1} accept={!want.instagram ? "video/mp4,video/quicktime,.mov,.mp4" : "image/*,video/mp4,video/quicktime,.mov,.mp4"} onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ""; }} />
                 </div>
               )}
               {!full && !uploading && (
@@ -237,8 +251,8 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
               )}
             </section>
 
-            {to.youtube && <Input label="YouTube title" maxLength={100} hint={`${(d.title ?? "").length}/100`} value={d.title ?? ""} onChange={(title) => set({ title })} />}
             {!story && <Textarea label={to.instagram ? (to.youtube ? "Instagram caption and YouTube description" : "Caption") : "Description"} rows={5} maxLength={to.instagram ? 2200 : 5000} showCount placeholder="Write a caption, with #hashtags and @mentions" value={d.caption} onChange={(caption) => set({ caption })} />}
+            {to.youtube && <Input label="YouTube title" maxLength={100} hint={ownTitle ? `${title.length}/100` : "Taken from the first line of your caption. Change it if you like."} value={title} onChange={(title) => { setOwnTitle(true); set({ title }); }} />}
 
             <section aria-label="When" className="flex flex-col gap-3">
               <DateTimePicker label={`Post at (${zoneName})`} value={d.at ? fromDate(new Date(d.at), ZONE) : null} minValue={nowIn(ZONE)} onChange={(v) => set({ at: v ? v.toDate().toISOString() : null })} />
@@ -262,9 +276,20 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
               </section>
             )}
           </div>
-          <PostPreview d={d} channel={to.instagram ? null : channel} />
+          <PostPreview d={{ ...d, title }} channel={to.instagram ? null : channel} />
         </div>
     </Workspace>
+  );
+}
+
+function PlatformBox({ id, name, on, done, ...props }: { id: Platform; name: string; on: boolean; done: boolean; isDisabled?: boolean; onChange: (on: boolean) => void }) {
+  const Icon = id === "youtube" ? RiYoutubeLine : RiInstagramLine;
+  return (
+    <div className={cx("flex items-center gap-3 rounded-lg px-4 py-3 ring-1 ring-inset", on ? "bg-accent-soft ring-accent" : "ring-line")}>
+      <Icon aria-hidden className={cx("size-5 shrink-0", on ? "text-accent-fg" : "text-fg-2")} />
+      <span className="min-w-0 flex-1"><span className="block font-medium text-fg">{PLATFORM[id]}</span><span className="block truncate text-sm text-fg-2">{done ? "Already sent" : name}</span></span>
+      {!done && <Switch aria-label={`Post to ${PLATFORM[id]}`} isSelected={on} {...props} />}
+    </div>
   );
 }
 
@@ -274,7 +299,7 @@ function PostPreview({ d, channel }: { d: PostDraft; channel: Channel | null }) 
     <aside aria-label="Preview" className="overflow-hidden rounded-xl border max-lg:mx-auto max-lg:w-full max-lg:max-w-72 lg:sticky lg:top-6">
       <div className="flex items-center justify-between px-4 py-3">
         <span className="truncate font-medium text-fg">{channel ? channel.title : data.account.ok ? "@" + data.account.username : "Your account"}</span>
-        <span className="text-xs text-fg-2">{typeName(channel ? { ...d, platform: "youtube" } : d)}</span>
+        <span className="text-xs text-fg-2">{typeName({ ...d, platform: channel ? "youtube" : "instagram" })}</span>
       </div>
       <Thumb file={d.files[0]} controls className={`w-full ${d.kind === "story" || (d.files.length === 1 && d.files[0].type === "video") ? "aspect-9/16" : "aspect-4/5"}`} />
       {d.files.length > 1 && <p className="px-4 pt-3 text-xs text-fg-2">1 of {d.files.length}</p>}

@@ -1,12 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from "recharts";
 import { RiAddLine, RiArrowRightSLine, RiCheckLine } from "@remixicon/react";
-import { api } from "../api";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { Cover, Metric, PageHeader, Path } from "../components/common";
 import { autosForMedia, blankAutomation, captionShort, dayLabel, num, plural, rangeStats } from "../lib";
-import { Thumb } from "../schedule/Thumb";
-import { sortTime, typeName, type ScheduleData } from "../schedule/types";
+import { ComingUp, useSchedule } from "../schedule/ComingUp";
 import { useStore } from "../store";
 import type { Field } from "../types";
 import { Alert, Button, Card, CardHeader, Disclosure, EmptyState, Segmented, cx, nativeRing } from "../ui";
@@ -23,6 +21,7 @@ const STAGES: { field: Field; label: string }[] = [
 export default function Overview() {
   const { data, media, go, edit } = useStore();
   const { account, automations, settings, status } = data;
+  const schedule = useSchedule();
   const active = automations.filter((a) => a.enabled).length;
   const delivered = Object.values(data.stats).some((c) => (c.delivered ?? 0) > 0);
   const webhook = status.appSecret && status.verifyToken;
@@ -120,7 +119,7 @@ export default function Overview() {
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-6">
-          {data.accountId && <ComingUp key={data.accountId} account={data.accountId} />}
+          <ComingUp info={schedule} />
           <Card as="section">
             <CardHeader title="Latest activity" action={<Button size="sm" variant="tertiary" onPress={() => go("activity")}>See all</Button>} />
             {data.activity.length ? <div className="mt-3 border-t"><ActivityFeed compact events={data.activity.slice(0, 6)} /></div> : <EmptyState small title="Nothing yet" description="DMs the bot sends show up here." />}
@@ -166,7 +165,7 @@ function Setup({ connected, created, on }: { connected: boolean; created: boolea
   const { go } = useStore();
   const steps: { done: boolean; title: string; text: string; action?: [string, () => void] }[] = [
     { done: connected, title: "Connect Instagram", text: "Add your account's access token.", action: ["Open Accounts", () => go("accounts")] },
-    { done: created, title: "Create an auto-DM", text: "Pick a reel, a keyword and your links.", action: ["Choose a reel", () => go("reels")] },
+    { done: created, title: "Create an auto-DM", text: "Pick a reel, a keyword and your links.", action: ["Choose a reel", () => go("instagram")] },
     { done: on, title: "Turn it on", text: "It starts replying straight away.", action: ["Open Auto-DMs", () => go("automations")] },
     { done: false, title: "Get a comment", text: "Try it from a second Instagram account." },
   ];
@@ -183,34 +182,6 @@ function Setup({ connected, created, on }: { connected: boolean; created: boolea
           </li>
         ))}
       </ol>
-    </Card>
-  );
-}
-
-/** The next scheduled posts. Left out if they can't be loaded; the Schedule page says why. */
-function ComingUp({ account }: { account: string }) {
-  const { go, compose } = useStore();
-  const [info, setInfo] = useState<ScheduleData | null>(null);
-  useEffect(() => {
-    let live = true;
-    api<ScheduleData>(`/api/schedule?account=${encodeURIComponent(account)}`).then((d) => live && setInfo(d), () => {});
-    return () => { live = false; };
-  }, [account]);
-  if (!info) return null;
-  const next = info.posts.filter((p) => p.status === "scheduled" || p.status === "publishing").sort((a, b) => sortTime(a) - sortTime(b)).slice(0, 3);
-  return (
-    <Card as="section">
-      <CardHeader title="Going out next" action={<Button size="sm" variant="tertiary" onPress={() => (next.length ? go("schedule") : compose(true))}>{next.length ? "See all" : "Schedule a post"}</Button>} />
-      {next.length ? (
-        <ul className="mt-3 divide-y border-t">
-          {next.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 px-5 py-3">
-              <Thumb file={p.files[0]} className="h-12 w-9 rounded-sm" />
-              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.title || p.caption || typeName(p)}</span><span className="text-sm text-fg-2">{new Date(sortTime(p)).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}, {typeName(p)}</span></span>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="px-5 pt-1 pb-5 text-fg-2">Nothing scheduled.</p>}
     </Card>
   );
 }

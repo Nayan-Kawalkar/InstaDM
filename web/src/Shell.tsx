@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiHome5Line, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiHome5Line, RiInstagramLine, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
 import { accountLabel, autosForMedia, blankAutomation, captionShort, scopeSummary } from "./lib";
 import { useStore, type View } from "./store";
 import { AccountAvatar } from "./components/common";
 import { Logo } from "./components/Logo";
 import { Automations } from "./pages/Automations";
-import { Reels } from "./pages/Reels";
+import { Instagram } from "./pages/Instagram";
+import { YouTube } from "./pages/YouTube";
 import { Activity } from "./pages/Activity";
 import { Accounts } from "./pages/Accounts";
 import { Settings } from "./pages/Settings";
@@ -18,15 +19,16 @@ const Editor = lazy(() => import("./components/Editor"));
 const PAGES: Record<View, { label: string; icon: RemixiconComponentType }> = {
   overview: { label: "Home", icon: RiHome5Line },
   automations: { label: "Auto-DMs", icon: RiFlashlightLine },
-  reels: { label: "Reels and posts", icon: RiFilmLine },
   activity: { label: "Activity", icon: RiPulseLine },
   schedule: { label: "Schedule", icon: RiCalendarScheduleLine },
+  instagram: { label: "Instagram", icon: RiInstagramLine },
+  youtube: { label: "YouTube", icon: RiYoutubeLine },
   accounts: { label: "Accounts", icon: RiGroupLine },
   settings: { label: "Settings", icon: RiSettings3Line },
 };
-const GROUPS: { title?: string; items: View[] }[] = [{ items: ["overview"] }, { title: "Automate", items: ["automations", "reels", "activity"] }, { title: "Publish", items: ["schedule"] }];
-const MORE: View[] = ["reels", "activity", "accounts", "settings"];
-const VIEW = { overview: Overview, automations: Automations, reels: Reels, schedule: Schedule, activity: Activity, accounts: Accounts, settings: Settings };
+const GROUPS: { title?: string; items: View[] }[] = [{ items: ["overview"] }, { title: "Automate", items: ["automations", "activity"] }, { title: "Posts", items: ["schedule", "instagram", "youtube"] }];
+const MORE: View[] = ["instagram", "youtube", "activity", "accounts", "settings"];
+const VIEW = { overview: Overview, automations: Automations, schedule: Schedule, instagram: Instagram, youtube: YouTube, activity: Activity, accounts: Accounts, settings: Settings };
 
 export default function Shell() {
   const { data, view, draft } = useStore();
@@ -131,7 +133,7 @@ function Create({ children }: { children: React.ReactElement }) {
       {children}
       <Menu onAction={(k) => (k === "auto" ? edit(blankAutomation()) : compose(true))}>
         <MenuItem id="auto" icon={RiFlashlightLine} description="Reply to comments with your links">Auto-DM</MenuItem>
-        <MenuItem id="post" icon={RiCalendarScheduleLine} description="Schedule to Instagram or YouTube">Post</MenuItem>
+        <MenuItem id="post" icon={RiCalendarScheduleLine} description="Schedule to Instagram and YouTube">Post</MenuItem>
       </Menu>
     </MenuTrigger>
   );

@@ -4,11 +4,11 @@ import { api, errorText } from "./api";
 import type { Automation, Data, Media } from "./types";
 import { Button, Modal, toast } from "./ui";
 
-export const VIEWS = ["overview", "automations", "reels", "schedule", "activity", "accounts", "settings"] as const;
+export const VIEWS = ["overview", "automations", "activity", "schedule", "instagram", "youtube", "accounts", "settings"] as const;
 export type View = (typeof VIEWS)[number];
 
 interface Confirm { title: string; body: string; action: string; danger?: boolean }
-interface MediaState { items: Media[]; after: string | null; status: "loading" | "ready" | "error"; error: string }
+interface MediaState { items: Media[]; /** False if the token may not read views, shares and saves. */ insights: boolean; after: string | null; status: "loading" | "ready" | "error"; error: string }
 export interface Draft { value: Automation; isNew: boolean }
 
 interface Store {
@@ -38,9 +38,9 @@ export function useStore() {
   return s;
 }
 
-const viewFromHash = (): View => VIEWS.find((v) => v === location.hash.slice(1)) ?? "overview";
+const viewFromHash = (): View => (location.hash === "#reels" ? "instagram" : VIEWS.find((v) => v === location.hash.slice(1)) ?? "overview"); // "reels" is its old name
 const SAVED_ACCOUNT = "instadm_account";
-const NO_MEDIA: MediaState = { items: [], after: null, status: "loading", error: "" };
+const NO_MEDIA: MediaState = { items: [], insights: true, after: null, status: "loading", error: "" };
 
 export function StoreProvider({ children, fallback, onLogout }: { children: ReactNode; fallback: (error: string, retry: () => void) => ReactNode; onLogout: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -63,8 +63,8 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
     });
     await Promise.resolve(); // let the update above run, so `after` is set
     try {
-      const page = await api<{ items: Media[]; after: string | null }>(`/api/media?account=${encodeURIComponent(id)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
-      if (current.current === id) setMedia((m) => ({ items: more ? [...m.items, ...page.items] : page.items, after: page.after, status: "ready", error: "" }));
+      const page = await api<{ items: Media[]; insights: boolean; after: string | null }>(`/api/media?account=${encodeURIComponent(id)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
+      if (current.current === id) setMedia((m) => ({ items: more ? [...m.items, ...page.items] : page.items, insights: page.insights, after: page.after, status: "ready", error: "" }));
     } catch (e) {
       if (current.current === id) setMedia((m) => ({ ...m, status: "error", error: errorText(e) }));
     }

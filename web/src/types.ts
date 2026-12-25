@@ -54,7 +54,10 @@ export interface Data {
   accounts: Account[];
 }
 
-export interface Media { id: string; type: string; caption?: string; thumb?: string | null; permalink: string; timestamp: string; comments: number }
+export interface Media { id: string; type: string; caption?: string; thumb?: string | null; permalink: string; timestamp: string; comments: number; likes: number; views: number | null; reach: number | null; saves: number | null; shares: number | null }
+
+export interface Video { id: string; title: string; thumb: string | null; permalink: string; timestamp: string; seconds: number; state: "public" | "unlisted" | "private" | "scheduled" | "refused"; views: number | null; likes: number | null; comments: number | null }
+export interface ChannelVideos { channel: { id: string; title: string; picture: string | null; subscribers: number | null; views: number | null; videos: number | null } | null; items: Video[]; after: string | null }
 
 export interface AccountsData {
   accounts: ManagedAccount[];

@@ -28,7 +28,7 @@ export function Automations() {
     <>
       <PageHeader title="Auto-DMs" description="When someone comments your word, they get your links in a DM." actions={<Button className="max-lg:hidden" leadingIcon={RiAddLine} isDisabled={!data.accountId} onPress={() => edit(blankAutomation())}>New auto-DM</Button>} />
       {all.length === 0 ? (
-        <EmptyState icon={RiFlashlightLine} title="No auto-DMs yet" description="Pick a reel and choose what people get when they comment on it." actions={<Button onPress={() => go("reels")}>Choose a reel</Button>} />
+        <EmptyState icon={RiFlashlightLine} title="No auto-DMs yet" description="Pick a reel and choose what people get when they comment on it." actions={<Button onPress={() => go("instagram")}>Choose a reel</Button>} />
       ) : (
         <>
           <Toolbar>

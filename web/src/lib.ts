@@ -3,6 +3,9 @@ import { FIELDS, type Account, type Automation, type Counts, type Data, type Fie
 export const LIMIT = { button: 20, text: 640, resources: 10 };
 
 export const num = (n = 0) => new Intl.NumberFormat().format(n);
+/** 12,400 → 12.4K */
+export const short = (n: number) => (n < 10_000 ? num(n) : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n));
+export const duration = (s: number) => [...(s >= 3600 ? [Math.floor(s / 3600)] : []), Math.floor((s % 3600) / 60), s % 60].map((x, i) => (i ? String(x).padStart(2, "0") : x)).join(":");
 export const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
 export const accountLabel = (a: Account) => (a.username ? "@" + a.username : `Account …${a.id.slice(-4)}`);
 export const mediaType = (t: string) => ({ REEL: "Reel", REELS: "Reel", CAROUSEL_ALBUM: "Carousel", VIDEO: "Video" })[t] ?? "Photo";
@@ -10,6 +13,7 @@ export const mediaType = (t: string) => ({ REEL: "Reel", REELS: "Reel", CAROUSEL
 export function timeAgo(iso?: string | null) {
   if (!iso) return "";
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < -60) return `on ${new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`;
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;

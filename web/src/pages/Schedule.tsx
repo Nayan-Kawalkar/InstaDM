@@ -7,12 +7,14 @@ import { Month } from "../schedule/Month";
 import { PostForm } from "../schedule/PostForm";
 import { ConnectYouTube } from "../schedule/YouTube";
 import { Thumb } from "../schedule/Thumb";
-import { isWaiting, isYouTube, sortTime, timeOf, typeName, type Post, type PostDraft, type ScheduleData } from "../schedule/types";
-import { Alert, Badge, Button, Card, EmptyState, Link, Menu, MenuItem, MenuSeparator, MenuTrigger, Segmented, Skeleton, toast } from "../ui";
+import { PlatformChip } from "../schedule/PlatformChip";
+import { PLATFORM, bundleFile, bundleName, bundleTime, bundles, isOpen, isWaiting, isYouTube, platformOf, timeOf, toDraft, typeName, type Bundle, type Post, type PostDraft, type ScheduleData } from "../schedule/types";
+import { Alert, Badge, Button, Card, EmptyState, Menu, MenuItem, MenuSeparator, MenuTrigger, Segmented, Skeleton, toast } from "../ui";
 
 type Tab = "upcoming" | "draft" | "published" | "failed";
-const TAB_OF: Record<Post["status"], Tab> = { scheduled: "upcoming", publishing: "upcoming", draft: "draft", published: "published", failed: "failed" };
-const tabOf = (p: Post) => (isWaiting(p) ? "upcoming" : TAB_OF[p.status]);
+// A failed half needs attention first, then whatever is still to come.
+const tabOf = (b: Bundle): Tab =>
+  b.some((p) => p.status === "failed") ? "failed" : b.some((p) => ["scheduled", "publishing"].includes(p.status) || isWaiting(p)) ? "upcoming" : b.some((p) => p.status === "draft") ? "draft" : "published";
 const EMPTY: Record<Tab, [string, string]> = {
   upcoming: ["Nothing scheduled", "Schedule a reel, photo, carousel, story or YouTube video, and it's posted for you."],
   draft: ["No drafts", "Save a post as a draft to finish it later."],
@@ -34,7 +36,7 @@ export default function Schedule() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("upcoming");
   const [view, setView] = useState<"list" | "month">("list");
-  const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean } | null>(null);
+  const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean; from?: Bundle } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const published = useRef<number | null>(null);
 
@@ -61,7 +63,7 @@ export default function Schedule() {
   useEffect(() => { void load(); }, [load]);
 
   // Follow along while a post is about to go out.
-  const soon = info?.posts.some((p) => TAB_OF[p.status] === "upcoming" && (p.status === "publishing" || Date.parse(p.at!) < Date.now() + 60_000)) ?? false;
+  const soon = info?.posts.some((p) => p.status === "publishing" || (p.status === "scheduled" && Date.parse(p.at!) < Date.now() + 60_000)) ?? false;
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) void load(); }, soon ? 6000 : 60_000);
     return () => clearInterval(timer);
@@ -77,27 +79,29 @@ export default function Schedule() {
       return false;
     }
   }
-  const remove = async (id: string, status: Post["status"]) =>
-    (await confirm(status === "published"
+  const remove = async (b: Bundle) => {
+    const ids = b.filter((p) => p.status !== "publishing").map((p) => p.id), finished = b.every((p) => p.status === "published");
+    return (await confirm(finished
       ? { title: "Remove from this list?", body: "This only clears it from InstaDM. The post itself stays, and a waiting YouTube video still goes public. Change that in YouTube Studio.", action: "Remove" }
-      : { title: "Delete this post?", body: "It won't be posted, and its files are deleted. This can't be undone.", action: "Delete", danger: true })) && send({ action: "delete", id }, status === "published" ? "Removed" : "Post deleted");
-  async function postNow(p: Post) {
-    if (await confirm({ title: `Post this to ${isYouTube(p) ? "YouTube" : "Instagram"} now?`, body: isYouTube(p) ? `It goes public on ${info?.youtube.channel?.title ?? "your channel"} as soon as it's uploaded.` : `It goes public on ${data.account.ok ? "@" + data.account.username : "this account"} in about a minute.`, action: "Post now" })) {
-      if (await send({ action: "publishNow", id: p.id }, "Posting now")) setTab("upcoming");
+      : { title: "Delete this post?", body: b.some((p) => p.status === "published") ? `The part already on ${b.filter((p) => p.status === "published").map((p) => PLATFORM[platformOf(p)]).join(" and ")} stays there. The rest won't be posted, and its files are deleted.` : `It won't be posted${b.length > 1 ? " to Instagram or YouTube" : ""}, and its files are deleted. This can't be undone.`, action: "Delete", danger: true })) && send({ action: "delete", ids }, finished ? "Removed" : "Post deleted");
+  };
+  async function postNow(b: Bundle) {
+    // After a failure, only the failed half is sent again.
+    const failed = b.filter((p) => p.status === "failed"), list = failed.length ? failed : b.filter(isOpen);
+    const where = list.map((p) => (isYouTube(p) ? info?.youtube.channel?.title ?? "your YouTube channel" : data.account.ok ? "@" + data.account.username : "Instagram"));
+    if (await confirm({ title: `Post this to ${list.map((p) => PLATFORM[platformOf(p)]).join(" and ")} now?`, body: `It goes public on ${where.join(" and ")} as soon as it's ready, usually within a few minutes.`, action: "Post now" })) {
+      if (await send({ action: "publishNow", ids: list.map((p) => p.id) }, "Posting now")) setTab("upcoming");
     }
   }
   const openNew = (day?: Date) => {
     const at = day && new Date(day.getFullYear(), day.getMonth(), day.getDate(), 19, 30);
-    setForm({ wasScheduled: false, start: { kind: "post", files: [], caption: "", shareToFeed: true, automationId: null, at: at && at.getTime() > Date.now() ? at.toISOString() : null } });
+    setForm({ wasScheduled: false, start: { ids: {}, done: [], kind: "post", files: [], caption: "", shareToFeed: true, automationId: null, at: at && at.getTime() > Date.now() ? at.toISOString() : null } });
   };
-  const open = (p: Post) => {
-    if (p.status === "published") {
-      if (p.permalink) window.open(p.permalink, "_blank", "noopener");
-      return;
-    }
-    if (p.status === "publishing") return void toast.show("This post is going out right now");
-    const { id, platform, title, madeForKids, aiContent, kind, files, caption, at, shareToFeed, automationId } = p;
-    setForm({ wasScheduled: p.status === "scheduled", start: { id, platform, title, madeForKids, aiContent, kind, files, caption, at, shareToFeed, automationId } });
+  const open = (b: Bundle) => {
+    if (b.some(isOpen)) return setForm({ from: b, wasScheduled: b.some((p) => p.status === "scheduled"), start: toDraft(b) });
+    if (b.some((p) => p.status === "publishing")) return void toast.show("This post is going out right now");
+    const link = b.find((p) => p.permalink)?.permalink;
+    if (link) window.open(link, "_blank", "noopener");
   };
 
   // "Create → Post" from anywhere lands here.
@@ -108,23 +112,23 @@ export default function Schedule() {
     compose(false);
   }, [composing, loaded]);
 
-  const posts = info?.posts ?? [];
-  const inTab = (t: Tab) => posts.filter((p) => tabOf(p) === t);
-  const rows = inTab(tab).sort((a, b) => (tab === "upcoming" ? sortTime(a) - sortTime(b) : sortTime(b) - sortTime(a)));
-  const days = new Map<string, Post[]>();
-  for (const p of rows) {
-    const key = sortTime(p) ? dayName(sortTime(p)) : "No date yet";
-    days.set(key, [...(days.get(key) ?? []), p]);
+  const posts = bundles(info?.posts ?? []);
+  const inTab = (t: Tab) => posts.filter((b) => tabOf(b) === t);
+  const rows = inTab(tab).sort((a, b) => (tab === "upcoming" ? bundleTime(a) - bundleTime(b) : bundleTime(b) - bundleTime(a)));
+  const days = new Map<string, Bundle[]>();
+  for (const b of rows) {
+    const key = bundleTime(b) ? dayName(bundleTime(b)) : "No date yet";
+    days.set(key, [...(days.get(key) ?? []), b]);
   }
   const timerLate = info && (!info.lastTick || Date.now() - Date.parse(info.lastTick) > HOUR);
 
   return (
     <>
-      <PageHeader title="Schedule" description="Plan Instagram posts and YouTube videos. They go out by themselves." actions={<Button className="max-lg:hidden" leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
+      <PageHeader title="Schedule" description="Schedule once, and it goes out on Instagram and YouTube by itself." actions={<Button className="max-lg:hidden" leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
       {error && <Alert tone="danger" title="Couldn't load your schedule" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {info && !info.uploads && (
         <Alert tone="warning" title="Connect file storage to upload photos and videos">
-          {data.owner ? "In Vercel, open your project, then Storage → Create → Blob. Choose Public access and add the read-write token, then redeploy. Until then you can only use direct links to files, not Google Drive." : "Ask the owner of this InstaDM to connect it. Until then you can only use direct links to files, not Google Drive."}
+          {data.owner ? "In Vercel, open your project, then Storage → Create → Blob. Choose Public access and add the read-write token, then redeploy. Until then you can only post to Instagram, from a direct link to a file. YouTube and Google Drive need it." : "Ask the owner of this InstaDM to connect it. Until then you can only post to Instagram, from a direct link to a file."}
         </Alert>
       )}
       {timerLate && inTab("upcoming").length > 0 && (
@@ -147,7 +151,7 @@ export default function Schedule() {
             [...days].map(([day, list]) => (
               <section key={day} className="flex flex-col gap-2">
                 <h2 className="font-display text-lg font-semibold">{day}</h2>
-                <Card><ul className="divide-y">{list.map((p) => <Row key={p.id} p={p} onOpen={() => open(p)} onNow={() => postNow(p)} onRemove={() => remove(p.id, p.status)} />)}</ul></Card>
+                <Card><ul className="divide-y">{list.map((b) => <Row key={b[0].id} b={b} onOpen={() => open(b)} onNow={() => postNow(b)} onRemove={() => remove(b)} />)}</ul></Card>
               </section>
             ))
           ) : <EmptyState icon={RiCalendarScheduleLine} title={EMPTY[tab][0]} description={EMPTY[tab][1]} actions={tab === "upcoming" && <Button onPress={() => openNew()}>Schedule a post</Button>} />}
@@ -155,12 +159,12 @@ export default function Schedule() {
       )}
       {form && info && (
         <PostForm start={form.start} wasScheduled={form.wasScheduled} uploads={info.uploads} channel={info.youtube.channel} onConnect={() => setConnecting(true)} onClose={() => setForm(null)}
-          save={async (list, draft) => {
-            const ok = await send({ action: "save", posts: list.map((d) => ({ ...d, draft })) }, draft ? "Draft saved" : list.length > 1 ? "Scheduled for Instagram and YouTube" : "Post scheduled");
+          save={async (list, gone, draft) => {
+            const ok = await send({ action: "save", posts: list.map((d) => ({ ...d, draft })), remove: gone }, draft ? "Draft saved" : list.length > 1 ? "Scheduled for Instagram and YouTube" : "Post scheduled");
             if (ok) setTab(draft ? "draft" : "upcoming");
             return ok;
           }}
-          remove={async () => Boolean(form.start.id && (await remove(form.start.id, "draft")))}
+          remove={async () => Boolean(form.from && (await remove(form.from)))}
           discardFiles={(urls) => void api("/api/schedule", { body: { account, action: "discardFiles", urls } }).catch(() => {})} />
       )}
       {connecting && info && <ConnectYouTube accountId={info.accountId} name={data.account.ok ? "@" + data.account.username : "this account"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
@@ -168,42 +172,43 @@ export default function Schedule() {
   );
 }
 
-function Row({ p, onOpen, onNow, onRemove }: { p: Post; onOpen: () => void; onNow: () => void; onRemove: () => void }) {
+function Row({ b, onOpen, onNow, onRemove }: { b: Bundle; onOpen: () => void; onNow: () => void; onRemove: () => void }) {
   const { data, media } = useStore();
-  const auto = p.automationId && data.automations.find((a) => a.id === p.automationId);
-  const posting = p.status === "publishing" || (p.status === "scheduled" && Date.parse(p.at!) <= Date.now());
-  const name = p.title || p.caption || typeName(p);
-  const waiting = isWaiting(p);
+  const ig = b.find((p) => !isYouTube(p));
+  const auto = ig?.automationId && data.automations.find((a) => a.id === ig.automationId);
+  const name = bundleName(b), time = bundleTime(b);
+  const due = (p: Post) => p.status === "scheduled" && Date.parse(p.at!) <= Date.now();
+  const open = b.filter((p) => isOpen(p) && !due(p));
+  const failed = open.some((p) => p.status === "failed");
+  const finished = b.every((p) => p.status === "published");
+  const cover = finished && ig && media.items.find((m) => m.id === ig.mediaId);
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-      {p.status === "published" && !isYouTube(p) ? <Cover media={media.items.find((m) => m.id === p.mediaId)} className="h-16 w-12 rounded-md" /> : <Thumb file={p.status === "published" ? { url: "", type: "video" } : p.files[0]} className="h-16 w-12 rounded-md" />}
+      {cover ? <Cover media={cover} className="h-16 w-12 rounded-md" /> : <Thumb file={finished ? { url: "", type: "video" } : bundleFile(b)} className="h-16 w-12 rounded-md" />}
       <div className="min-w-0 flex-1 basis-3/5 sm:basis-0">
         <p className="line-clamp-2 font-medium text-fg wrap-anywhere">{name}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {sortTime(p) > 0 && <span className="text-sm text-fg-2">{timeOf(new Date(sortTime(p)).toISOString())}</span>}
-          <Badge>{typeName(p)}</Badge>
-          {posting && <Badge tone="accent">{isYouTube(p) ? "Uploading" : "Posting now"}</Badge>}
-          {waiting && <Badge tone="good">Uploaded, goes public then</Badge>}
+          {time > 0 && <span className="text-sm text-fg-2">{timeOf(new Date(time).toISOString())}</span>}
+          {b.map((p) => <PlatformChip key={p.id} p={p} />)}
+          {ig && typeName(ig) !== "Post" && <Badge>{typeName(ig)}</Badge>}
           {auto && <Badge><RiFlashlightLine aria-hidden className="size-3" /><span className="truncate">{auto.name}</span></Badge>}
         </div>
       </div>
       <div className="ms-auto flex items-center gap-1">
-        {p.status === "published" ? p.permalink && <Link href={p.permalink} target="_blank" rel="noopener" className="px-2 text-sm">View on {isYouTube(p) ? "YouTube" : "Instagram"}</Link>
-          : p.status === "failed" ? <Button size="sm" variant="secondary" onPress={onNow}>Try again</Button>
-          : !posting && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={onOpen}>Edit</Button>}
-        {p.status !== "publishing" && (
+        {failed ? <Button size="sm" variant="secondary" onPress={onNow}>Try again</Button> : open.length > 0 && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={onOpen}>Edit</Button>}
+        {b.some((p) => p.status !== "publishing") && (
           <MenuTrigger>
             <Button size="sm" iconOnly variant="tertiary" leadingIcon={RiMore2Fill} aria-label={`More actions for ${name}`} />
             <Menu onAction={(k) => (k === "edit" ? onOpen() : k === "now" ? onNow() : onRemove())}>
-              {p.status === "failed" && <MenuItem id="edit" icon={RiEditLine}>Edit</MenuItem>}
-              {["scheduled", "draft"].includes(p.status) && <MenuItem id="now" icon={RiSendPlaneLine}>Post now</MenuItem>}
-              {p.status !== "published" && <MenuSeparator />}
-              <MenuItem id="delete" icon={RiDeleteBinLine} danger>{p.status === "published" ? "Remove from list" : "Delete"}</MenuItem>
+              {failed && <MenuItem id="edit" icon={RiEditLine}>Edit</MenuItem>}
+              {!failed && open.length > 0 && <MenuItem id="now" icon={RiSendPlaneLine}>Post now</MenuItem>}
+              {open.length > 0 && <MenuSeparator />}
+              <MenuItem id="delete" icon={RiDeleteBinLine} danger>{finished ? "Remove from list" : "Delete"}</MenuItem>
             </Menu>
           </MenuTrigger>
         )}
       </div>
-      {p.error && <p className={`basis-full text-sm wrap-anywhere ${p.status === "failed" ? "text-bad" : "text-fg-2"}`}>{p.status === "failed" ? p.error : `Trying again: ${p.error}`}</p>}
+      {b.filter((p) => p.error).map((p) => <p key={p.id} className={`basis-full text-sm wrap-anywhere ${p.status === "failed" ? "text-bad" : "text-fg-2"}`}>{PLATFORM[platformOf(p)]}: {p.status === "failed" ? p.error : `trying again. ${p.error}`}</p>)}
     </li>
   );
 }

@@ -35,7 +35,9 @@ insta-comment-bot/
 
 Open your Vercel URL (e.g. `https://instadm-psi.vercel.app`) and log in to manage everything without touching code:
 
-- **Reels & posts**: your reels with thumbnails; give any reel its own auto-DM. Reels without one are left alone.
+- **Schedule**: plan a post once and it goes out on Instagram and YouTube.
+- **Instagram**: your reels and posts with views, likes, comments, shares and saves, what goes out next, and an auto-DM button on each. Posts without an auto-DM are left alone.
+- **YouTube**: your channel's videos with views, likes and comments, and whether each is public, scheduled or private.
 - **Automations**: per reel or for all posts (with exclusions), keywords or any comment, random public replies, opening DM + button, followers-only gate, and up to 10 resources sent as link buttons or text. Live phone preview while editing.
 - **Activity**: every DM the bot sent, with Instagram's error message if one failed.
 - **Overview**: totals for 7, 30 or 90 days compared with the period before, a daily chart, health checks, top auto-DMs and reels that still need one. Days follow `STATS_TIMEZONE` (default Asia/Kolkata).
@@ -86,7 +88,7 @@ Limits: photos are converted to JPEG with white borders if they're too tall or w
 
 ## YouTube
 
-In **Schedule a post**, tick **YouTube** next to or instead of Instagram, and add a title. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each Instagram account here can have its own channel.
+A new post goes to Instagram and YouTube unless you switch one off. The YouTube title comes from the caption's first line, and you can change it. Photos, carousels and stories go to Instagram only. Both show as one post, but each goes out on its own: if one fails, **Try again** sends only that one. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each Instagram account here can have its own channel.
 
 Set up once:
 
@@ -117,7 +119,7 @@ Then: Settings → Messages and story replies → Message controls → **Connect
 2. Use case: **"Manage messaging & content on Instagram"** → create.
 3. **Use cases → Customize → API setup with Unified login** (older dashboards call it "API setup with Instagram login"). **Not** "API setup with Facebook login".
 4. If it says *"Business portfolio selection is mandatory"* → **+ Business portfolio** → create one (free; your name/handle is fine) → confirm the email Meta sends → select it.
-5. Make sure these permissions are added: `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments`. For scheduled posts, also `instagram_business_content_publish`.
+5. Make sure these permissions are added: `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments`. For scheduled posts, also `instagram_business_content_publish`. For views, shares and saves, also `instagram_business_manage_insights`.
 6. **Generate access tokens → Add account** → log in with Instagram and allow everything → **Generate token**. Copy it (`IG_ACCESS_TOKEN`) and the number next to your username (`IG_USER_ID`).
 7. **App secret** (`APP_SECRET`): look for **Instagram app secret → Show** on the API setup page. If your dashboard has none, use **App settings → Basic → App secret → Show**. Unsure which one signs webhooks? Put both, comma-separated — the bot accepts either.
 

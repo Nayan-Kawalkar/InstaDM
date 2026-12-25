@@ -284,6 +284,27 @@ const asked = async (api, method, path, c, body) => {
   return { status: r.status, text: await r.clone().text(), body: await r.json() };
 };
 const mediaApi = await import("../api/media.js");
+{ // ---- post numbers, with and without the insights permission ----
+  const { getMedia } = await import("../lib/instagram.js");
+  const usual = globalThis.fetch, reply = (d, s = 200) => new Response(JSON.stringify(d), { status: s });
+  let refuse = null, asks = 0;
+  const views = { data: [{ name: "views", values: [{ value: 70 }] }, { name: "saved", values: [{ value: 4 }] }] };
+  globalThis.fetch = async (url) => {
+    asks++;
+    if (url.includes("/insights?")) return url.includes("/old/") ? reply({ error: { code: 100 } }, 400) : reply(views);
+    const all = new URL(url).searchParams.get("fields").includes("insights");
+    if (all && refuse) return reply({ error: { code: refuse, message: "no" } }, 400);
+    return reply({ data: [{ id: "new", like_count: 5, ...(all ? { insights: views } : {}) }, { id: "old" }] });
+  };
+  const get = async (code) => { refuse = code; asks = 0; return getMedia({ id: "999", token: "IGAA" }); };
+  const full = await get(null), none = await get(10), mixed = await get(100), dead = await get(190);
+  const deadAsks = asks;
+  checkQ("posts come with views, saves and likes", full.insights && full.items[0].views === 70 && full.items[0].saves === 4 && full.items[0].likes === 5 && full.items[1].views === null);
+  checkQ("no insights permission: posts still load", none.ok && none.insights === false && none.items.length === 2);
+  checkQ("one post without insights doesn't hide the others", mixed.insights && mixed.items[0].views === 70 && mixed.items[1].views === null);
+  checkQ("an expired token is reported, once", !dead.ok && dead.error === "no" && deadAsks === 1);
+  globalThis.fetch = usual;
+}
 const made = (await accPost({ action: "createLogin", id: "5551" })).body;
 const secondCookie = await logInAs(made.password);
 checkQ("an account can get its own login", Boolean(secondCookie) && made.accounts.find((a) => a.id === "5551").hasLogin && !made.accounts.find((a) => a.id === "999").hasLogin);
