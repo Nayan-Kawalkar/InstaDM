@@ -6,6 +6,7 @@ import { brandLabel } from "../lib";
 import { useStore } from "../store";
 import { Month } from "../schedule/Month";
 import { Week } from "../schedule/Week";
+import { PostingOrder } from "../schedule/PostingOrder";
 import { PostingTimes } from "../schedule/PostingTimes";
 import { PostMenu, editable, type PostActions } from "../schedule/PostMenu";
 import { fills, freeSlots, slotOn } from "../schedule/slots";
@@ -45,6 +46,7 @@ export default function Schedule() {
   const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean; from?: Bundle } | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [timing, setTiming] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const published = useRef<number | null>(null);
 
   const show = useCallback((next: ScheduleData) => {
@@ -118,6 +120,20 @@ export default function Schedule() {
     setInfo((x) => x && { ...x, posts: x.posts.map((p) => (b.some((q) => q.id === p.id) ? { ...p, at: iso, status: "scheduled" as const } : p)) });
     void send({ action: "save", posts: b.map((p) => ({ ...p, at: iso, draft: false })) }, `${draft ? "Scheduled for" : "Moved to"} ${/^To/.test(day) ? day.toLowerCase() : day} at ${timeOf(iso)}`).then((ok) => { if (!ok) setInfo(before); });
   };
+  // Two posts trade times. The server changes both, or neither.
+  const swap = async (b: Bundle, other: Bundle) => {
+    const before = info, [mine, theirs] = [b[0].at, other[0].at];
+    const ids = (x: Bundle) => x.map((p) => p.id);
+    setReordering(true);
+    setInfo((x) => x && { ...x, posts: x.posts.map((p) => (ids(b).includes(p.id) ? { ...p, at: theirs } : ids(other).includes(p.id) ? { ...p, at: mine } : p)) });
+    if (!(await send({ action: "swap", first: ids(b), second: ids(other) }))) setInfo(before);
+    setReordering(false);
+  };
+  const takeOut = async (b: Bundle) => {
+    setReordering(true);
+    await send({ action: "save", posts: b.map((p) => ({ ...p, at: null, draft: true })) }, "Taken out. It's in your drafts");
+    setReordering(false);
+  };
   const open = (b: Bundle) => {
     if (b.some(isOpen)) return setForm({ from: b, wasScheduled: b.some((p) => p.status === "scheduled"), start: toDraft(b) });
     if (b.some((p) => p.status === "publishing")) return void toast.show("This post is going out right now");
@@ -179,6 +195,7 @@ export default function Schedule() {
               </section>
             ))
           ) : <EmptyState icon={RiCalendarScheduleLine} title={EMPTY[tab][0]} description={EMPTY[tab][1]} actions={tab === "upcoming" && <Button onPress={() => openNew()}>Schedule a post</Button>} />}
+          {view !== "list" && <PostingOrder posts={inTab("upcoming").sort((a, b) => bundleTime(a) - bundleTime(b))} dayName={dayName} busy={reordering} onOpen={open} onSwap={(b, other) => void swap(b, other)} onTakeOut={(b) => void takeOut(b)} />}
         </>
       )}
       {form && info && (

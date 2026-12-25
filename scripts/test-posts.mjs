@@ -176,6 +176,21 @@ check("one account's login can't see or touch another's posts", tries.every((t) 
 check("no login, no access", (await ask({ account: "999", action: "delete", id: mine.id }, "")).status === 401 && (await up.POST(new Request("http://x/api/upload", { method: "POST", body: "{}" }))).status === 401);
 r = await (await ask({ account: "5551", action: "save", post: { files: photo, at: inMin(1) } })).json(); await advanceTo(clock + 2 * MIN);
 check("it posts as its own account", ig.published.length === 1 && ig.published[0].token === "Bearer IGAA-two" && r.posts.length === 1 && !("container" in r.posts[0]));
+
+// ---- posting order: two posts trade times ----
+const [postOne, postTwo, postThree, idea] = [await posts.savePost(A, { files: photo, at: inMin(600), caption: "one" }), await posts.savePost(A, { files: photo, at: inMin(700), caption: "two" }), await posts.savePost(A, { files: photo, at: inMin(750), caption: "three" }), await posts.savePost(A, { files: photo, at: inMin(800), draft: true })].map((x) => x.post);
+const atOf = async (id) => (await store.getPost(A.id, id)).at;
+let swapped = await posts.swapTimes(A, [postOne.id], [postTwo.id]);
+check("two posts trade times and keep the rest", !swapped.error && (await atOf(postOne.id)) === postTwo.at && (await atOf(postTwo.id)) === postOne.at && (await store.getPost(A.id, postOne.id)).caption === "one");
+swapped = await posts.swapTimes(A, [postOne.id, postTwo.id], [postThree.id]);
+const pair = [await atOf(postOne.id), await atOf(postTwo.id), await atOf(postThree.id)];
+check("a post on two platforms moves whole", !swapped.error && pair[0] === postThree.at && pair[1] === postThree.at && pair[2] === postTwo.at);
+await store.putPost(A.id, { ...postOne, status: "scheduled" }); await store.putPost(A.id, postTwo); await store.putPost(A.id, { ...postThree, at: postTwo.at });
+await store.withLock(`post:${A.id}:${postTwo.id}`, 60, async () => { swapped = await posts.swapTimes(A, [postOne.id], [postTwo.id]); });
+check("if one can't move, neither does", swapped.error && (await atOf(postOne.id)) === postOne.at && (await atOf(postTwo.id)) === postTwo.at, swapped);
+check("no trading with a draft, a gone post, itself or the same time", (await Promise.all([posts.swapTimes(A, [postOne.id], [idea.id]), posts.swapTimes(A, [postOne.id], ["gone"]), posts.swapTimes(A, [postOne.id], [postOne.id]), posts.swapTimes(A, [postTwo.id], [postThree.id]), posts.swapTimes(A, [], [postOne.id])])).every((x) => x.error) && (await atOf(postOne.id)) === postOne.at);
+check("another account's posts can't be traded", (await ask({ account: "999", action: "swap", first: [postOne.id], second: [postTwo.id] })).status === 404 && (await ask({ account: "5551", action: "swap", first: [postOne.id], second: [postTwo.id] })).status === 404 && (await atOf(postOne.id)) === postOne.at);
+for (const x of [postOne, postTwo, postThree, idea]) await posts.deletePost(A, x.id);
 process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store123_secret";
 const upload = (pathname, acct) => up.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie }, body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname, clientPayload: acct, multipart: false } }) })).then((x) => x.status);
 check("uploads only go to the account's own folder", (await upload("posts/5551/a.mp4", "5551")) === 200 && (await upload("posts/999/a.mp4", "5551")) === 400 && (await upload("posts/999/a.mp4", "999")) === 400 && (await upload("posts/5551/../999/a.mp4", "5551")) === 400);

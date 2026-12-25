@@ -2,7 +2,7 @@
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
 import { matchAccount } from "../lib/accounts.js";
-import { deleteFiles, deletePost, forEach, lastTick, publishNow, savePosts, uploadsReady } from "../lib/posts.js";
+import { deleteFiles, deletePost, forEach, lastTick, publishNow, savePosts, swapTimes, uploadsReady } from "../lib/posts.js";
 import { getPosts, storageConfigured } from "../lib/store.js";
 import { getChannel, youtubeReady } from "../lib/youtube.js";
 
@@ -27,7 +27,7 @@ export async function GET(request) {
   }
 }
 
-// POST { account, action: "save" | "delete" | "publishNow" | "discardFiles", ... }
+// POST { account, action: "save" | "swap" | "delete" | "publishNow" | "discardFiles", ... }
 // A post for both platforms is two posts, so delete and publishNow take `ids`.
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));
@@ -42,6 +42,9 @@ export async function POST(request) {
     switch (body.action) {
       case "save":
         r = await savePosts(acct, body.posts ?? [body.post ?? {}], [body.remove ?? []].flat().slice(0, 2));
+        break;
+      case "swap": // two posts trade times
+        r = await swapTimes(acct, [body.first ?? []].flat(), [body.second ?? []].flat());
         break;
       case "publishNow":
         r = await forEach(ids, (id) => publishNow(acct, id));
