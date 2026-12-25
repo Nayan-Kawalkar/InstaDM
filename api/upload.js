@@ -37,7 +37,7 @@ export async function POST(request) {
     const { contentType, size } = body;
     if (!Object.hasOwn(NAMES, contentType ?? "")) return json({ error: "Choose a JPG photo, or an MP4 or MOV video" }, 400);
     if (!Number.isInteger(size) || size < 1 || size > MAX) return json({ error: "The file can be up to 500 MB" }, 400);
-    // With older limited keys the rules can't be read, though uploads may well work: only a hint.
+    // Only a hint: the upload may still work, for example with a rule made by hand.
     const hint = await allowBrowsers();
     return json({ ...(await allowUpload(newKey(uploadFolder(acct.id), NAMES[contentType]), contentType, size)), ...(hint && { hint }) });
   } catch (e) {

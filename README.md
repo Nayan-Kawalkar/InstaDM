@@ -91,7 +91,7 @@ Set up once:
    2. **Application Keys → Add a New Application Key**: access to **All** buckets, type **Read and Write**. The master key doesn't work here. Copy the key at once; it's shown only one time.
    3. In Vercel → **Settings → Environment Variables** add `B2_ENDPOINT` (on the bucket's page), `B2_BUCKET`, `B2_KEY_ID` and `B2_APPLICATION_KEY`, then redeploy.
 
-   On the first upload InstaDM sets the bucket's rule (CORS) that lets browsers upload, which only a key for all buckets may do. After that you can swap in a key limited to this bucket, with **Allow List All Bucket Names** on.
+   On the first upload InstaDM adds the bucket's rule (CORS) that lets browsers upload. Backblaze's own CORS page only offers rules for downloads, so it isn't enough. The key needs access to all buckets for this. After that you can swap in a key limited to this bucket, with **Allow List All Bucket Names** on.
 2. **Permission:** each account's token needs content publishing (`instagram_business_content_publish`, or `instagram_content_publish` for Facebook-login tokens). Make a new token with it and update it in **Brands**.
 
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.

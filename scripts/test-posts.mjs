@@ -191,14 +191,14 @@ check("if one can't move, neither does", swapped.error && (await atOf(postOne.id
 check("no trading with a draft, a gone post, itself or the same time", (await Promise.all([posts.swapTimes(A, [postOne.id], [idea.id]), posts.swapTimes(A, [postOne.id], ["gone"]), posts.swapTimes(A, [postOne.id], [postOne.id]), posts.swapTimes(A, [postTwo.id], [postThree.id]), posts.swapTimes(A, [], [postOne.id])])).every((x) => x.error) && (await atOf(postOne.id)) === postOne.at);
 check("another account's posts can't be traded", (await ask({ account: "999", action: "swap", first: [postOne.id], second: [postTwo.id] })).status === 404 && (await ask({ account: "5551", action: "swap", first: [postOne.id], second: [postTwo.id] })).status === 404 && (await atOf(postOne.id)) === postOne.at);
 for (const x of [postOne, postTwo, postThree, idea]) await posts.deletePost(A, x.id);
-const { ADDRESS, b2, fakeB2, HOST, putFile } = await import("./fake-b2.mjs"), beforeB2 = globalThis.fetch;
-globalThis.fetch = async (url, o) => (new URL(url.url ?? url).host === HOST ? fakeB2(url, o) : beforeB2(url, o));
+const { ADDRESS, b2, fakeB2, isB2, putFile } = await import("./fake-b2.mjs"), beforeB2 = globalThis.fetch;
+globalThis.fetch = async (url, o) => (isB2(new URL(url.url ?? url).host) ? fakeB2(url, o) : beforeB2(url, o));
 const upload = async (account, contentType = "video/mp4", size = 5000) => { const x = await up.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie }, body: JSON.stringify({ account, contentType, size }) })); return { status: x.status, ...(await x.json()) }; };
 b2.denyCors = true; const denied = await upload("5551"); b2.denyCors = false;
 check("a limited key still gets its upload, with a hint in case it fails", denied.status === 200 && /all buckets/.test(denied.hint), denied);
-b2.cors = '<CORSConfiguration><CORSRule><ID>mine</ID><AllowedMethod>GET</AllowedMethod><AllowedOrigin>https://a.example</AllowedOrigin></CORSRule></CORSConfiguration>';
+b2.cors = [{ corsRuleName: "downloads", allowedOrigins: ["https"], allowedOperations: ["b2_download_file_by_name", "s3_get", "s3_head"], maxAgeSeconds: 3600 }];
 const given = await upload("5551"); await upload("5551");
-check("browser uploads are switched on once, keeping the bucket's other rules", !given.hint && b2.corsSet === 1 && /<ID>mine<\/ID>/.test(b2.cors) && /<AllowedMethod>PUT</.test(b2.cors), b2.cors);
+check("browser uploads are switched on once, keeping the bucket's other rules", !given.hint && b2.corsSet === 1 && b2.cors.length === 2 && b2.cors[0].corsRuleName === "downloads" && b2.cors[1].allowedOperations.join() === "s3_put", b2.cors);
 const may = new URL(given.put);
 check("an upload permission covers one file, type and size, in the account's own folder", given.url.startsWith(ADDRESS + "posts/5551/") && /\/[0-9a-f]{18}\/video\.mp4$/.test(given.url) && may.searchParams.get("X-Amz-SignedHeaders") === "content-length;content-type;host" && !given.put.includes("b2-secret"));
 check("other accounts, file types and huge files are refused", (await upload("999")).status === 404 && (await upload("5551", "text/html")).status === 400 && (await upload("5551", "video/mp4", 501 * 1024 * 1024)).status === 400 && (await upload("5551", "video/mp4", null)).status === 400);
