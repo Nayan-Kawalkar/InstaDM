@@ -21,7 +21,7 @@ insta-comment-bot/
 ├─ web/                 ← the dashboard (React + TypeScript + Tailwind, built into dist/)
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
 ├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
-├─ lib/posts.js, api/schedule*.js, api/upload.js, api/import.js, lib/drive.js  ← scheduled posts
+├─ lib/posts.js, api/schedule*.js, api/upload.js, lib/drive.js  ← scheduled posts
 ├─ lib/youtube.js, api/youtube.js  ← connecting YouTube and uploading to it
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
 ├─ lib/store.js         ← Upstash Redis storage (automations, stats, activity)

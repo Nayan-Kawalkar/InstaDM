@@ -181,7 +181,7 @@ const upload = (pathname, acct) => up.POST(new Request("http://x/api/upload", { 
 check("uploads only go to the account's own folder", (await upload("posts/5551/a.mp4", "5551")) === 200 && (await upload("posts/999/a.mp4", "5551")) === 400 && (await upload("posts/999/a.mp4", "999")) === 400 && (await upload("posts/5551/../999/a.mp4", "5551")) === 400);
 
 // ---- Google Drive links ----
-const { driveDownload } = await import("../lib/drive.js"), imp = await import("../api/import.js");
+const { driveDownload } = await import("../lib/drive.js"), imp = up;
 const ID = "1AbCdEfGhIjKlMnOp_-9";
 check("every kind of Drive link is understood", [`https://drive.google.com/file/d/${ID}/view?usp=sharing`, `https://drive.google.com/open?id=${ID}`, `https://drive.google.com/uc?export=download&id=${ID}`, `https://drive.google.com/file/u/1/d/${ID}/edit`].every((l) => driveDownload(l)?.includes("id=" + ID)) && !driveDownload(`https://drive.google.com/drive/folders/${ID}`) && driveDownload(`https://drive.google.com/file/d/${ID}/view?resourcekey=0-ab`).includes("resourcekey=0-ab"));
 check("a raw Drive link can't be scheduled", /Google Drive/.test(err({ files: [{ url: `https://drive.google.com/file/d/${ID}/view`, type: "video" }] })));
@@ -200,7 +200,7 @@ globalThis.fetch = async (url, o = {}) => {
 const fileOf = (brand, n = 5000) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftyp" + brand), Buffer.alloc(n, 7)]);
 const serve = (buf, h = {}) => () => new Response(buf, { headers: { "content-type": "application/octet-stream", "content-length": String(buf.length), ...h } });
 const page = (text, status = 200) => () => new Response(`<html>${text}</html>`, { status, headers: { "content-type": "text/html" } });
-const add = async (o = {}, c = cookie) => { const x = await imp.POST(new Request("http://x/api/import", { method: "POST", headers: { cookie: c }, body: JSON.stringify({ account: "5551", url: `https://drive.google.com/file/d/${ID}/view?usp=sharing`, ...o }) })); return { status: x.status, ...(await x.json()) }; };
+const add = async (o = {}, c = cookie) => { const x = await imp.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie: c }, body: JSON.stringify({ account: "5551", url: `https://drive.google.com/file/d/${ID}/view?usp=sharing`, ...o }) })); return { status: x.status, ...(await x.json()) }; };
 const mp4 = fileOf("isom"); drive = serve(mp4);
 let got = await add();
 check("a Drive video is copied whole, into the account's own folder", got.status === 200 && got.file.type === "video" && stored[0].path === "posts/5551/video.mp4" && stored[0].bytes.equals(mp4) && stored[0].headers.get("x-content-type") === "video/mp4");
@@ -223,6 +223,10 @@ drive = serve(mp4);
 check("Drive copying is locked to the account", (await add({}, "")).status === 401 && (await add({ account: "999" })).status === 404);
 delete process.env.BLOB_READ_WRITE_TOKEN;
 check("without file storage it says what to do", /Vercel Blob/.test((await add()).error));
+
+const { readdirSync, readFileSync } = await import("node:fs"), root = new URL("../", import.meta.url);
+const functions = readdirSync(new URL("api", root)), set = Object.keys(JSON.parse(readFileSync(new URL("vercel.json", root))).functions);
+check("fits Vercel's free plan (12 functions), and vercel.json names real files", functions.length <= 12 && set.every((f) => functions.includes(f.replace("api/", ""))));
 
 say(bad ? `\n${bad} failed` : "\nAll scheduling checks passed");
 process.exit(bad ? 1 : 0);

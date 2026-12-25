@@ -23,7 +23,7 @@
     "api/schedule.js": {
       "maxDuration": 60
     },
-    "api/import.js": {
+    "api/upload.js": {
       "maxDuration": 300
     }
   },

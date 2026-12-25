@@ -120,7 +120,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
     if (/^https:\/\/(drive|docs|drive\.usercontent)\.google\.com\//i.test(url)) {
       setUploading({ name: "Copying from Google Drive" });
       try {
-        file = (await api<{ file: PostFile }>("/api/import", { body: { account: data.accountId, url, use } })).file;
+        file = (await api<{ file: PostFile }>("/api/upload", { body: { account: data.accountId, url, use } })).file;
       } catch (e) {
         if (!abort.current.signal.aborted) show([errorText(e)]);
         return;
