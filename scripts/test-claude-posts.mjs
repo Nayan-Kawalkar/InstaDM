@@ -7,11 +7,13 @@ for (const k of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL
 import crypto from "node:crypto";
 import { ADDRESS, b2, fakeB2, HOST, putFile } from "./fake-b2.mjs";
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(5000, 7)]);
-let privateFile = false; const copies = b2.saved, deleted = b2.deleted;
+let privateFile = false, instagramFile = true; const copies = b2.saved, deleted = b2.deleted;
 globalThis.fetch = async (url, o = {}) => {
   const u = new URL(url.url ?? url);
   if (u.host === HOST) return fakeB2(url, o);
   if (u.hostname === "drive.usercontent.google.com") return privateFile ? new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } }) : new Response(mp4, { headers: { "content-type": "application/octet-stream", "content-length": String(mp4.length) } });
+  if (/graph\.instagram\.com/.test(u.host) && u.pathname.endsWith("/m77")) return instagramFile ? Response.json({ media_type: "VIDEO", media_url: "https://scontent.cdninstagram.com/v.mp4" }) : Response.json({ media_type: "VIDEO" });
+  if (u.host === "scontent.cdninstagram.com") return new Response(mp4, { headers: { "content-type": "video/mp4" } });
   return Response.json({ error: { message: "not in this test" } }, { status: 500 });
 };
 const store = await import("../lib/store.js"), accounts = await import("../lib/accounts.js");
@@ -139,6 +141,41 @@ check("another brand's Claude can't delete it", (await call("delete_resource", {
 await call("save_auto_dm", { account: AI, id: auto.saved.id, links: [{ url: "https://a.example/g" }] });
 check("once unused it can be deleted", (await call("delete_resource", { account: AI, url: pdfLink })).deleted === "Guide.pdf" && deleted.includes(pdf.key) && !b2.versions.some((v) => v.key === pdf.key));
 check("web pages, scripts and nameless files are refused", (await Promise.all(["x.html", "x.svg", "x.exe", "x.constructor", "x"].map((filename) => call("upload_file", { account: AI, use: "resource", filename, size_bytes: 9 })))).every((r) => /ending in/.test(r.error)));
+
+// posting something again, and moving it to drafts
+{
+  const upload = await import("../api/upload.js"), up = `${ADDRESS}posts/999/${"a".repeat(18)}/again.mp4`, key = up.slice(ADDRESS.length), group = "again-1", cookie = (await auth.POST(new Request("http://x/api/auth", { method: "POST", body: JSON.stringify({ password: "hunter2" }) }))).headers.get("set-cookie").split(";")[0];
+  putFile(key, mp4, "video/mp4");
+  const base = { group, kind: "post", files: [{ url: up, type: "video", seconds: 20 }], caption: "Old hit\nComment LINK", aiContent: true, shareToFeed: true, automationId: null, at: later(-30), status: "published", publishedAt: later(-1), createdAt: later(-40) };
+  await store.putPost("999", { ...base, id: "ig1", platform: "instagram", mediaId: "m77" }); await store.putPost("999", { ...base, id: "yt1", platform: "youtube", title: "Own title", permalink: "https://youtu.be/x" });
+  const web = async (body, mod = sched) => { const r = await mod.POST(new Request("http://x/api", { method: "POST", headers: { cookie }, body: JSON.stringify({ account: "999", ...body }) })); return { status: r.status, ...(await r.json()) }; };
+  const again = () => web({ again: ["ig1", "yt1"] }, upload), left = async (id) => store.getPost("999", id);
+  check("within a day, the same file is used", (await again()).files[0].url === up);
+  const copy = (files, o = {}) => ["instagram", "youtube"].map((platform) => ({ platform, kind: "post", files, caption: "Old hit", title: "Own title", at: null, draft: true, ...o }));
+  const kept = (await web({ action: "save", posts: copy(base.files) })).posts.filter((p) => p.status === "draft" && p.files[0]?.url === up);
+  check("a posted one is copied to drafts, and stays posted", kept.length === 2 && kept[0].group === kept[1].group && kept[0].group !== group && (await left("ig1")).status === "published");
+
+  const old = { publishedAt: later(-30) };
+  for (const id of ["ig1", "yt1"]) await store.putPost("999", { ...(await left(id)), ...old });
+  await (await import("../lib/posts.js")).tick();
+  check("the day-after cleaning leaves a file that a draft still needs", (await left("ig1")).filesGone && !deleted.includes(key));
+  await web({ action: "delete", ids: kept.map((p) => p.id) });
+  check("and it goes with the draft", deleted.includes(key));
+  check("a deleted file can't be scheduled again by accident", /deleted a day after/.test((await web({ action: "save", posts: copy(base.files, { at: later(9), draft: false }) })).error));
+
+  const back = (await again()).files;
+  check("later, the video comes back from Instagram into our storage", back.length === 1 && back[0].url !== up && back[0].type === "video" && b2.files.get(decodeURIComponent(back[0].url.slice(ADDRESS.length)))?.bytes.length === mp4.length, back);
+  check("another brand can't take it", (await web({ account: gym, again: ["ig1"] }, upload)).files.length === 0);
+  const r = await call("schedule_post", { account: AI, post_again: group, at: later(50) });
+  check("Claude can post it again too, on both, with its own title", r.saved?.id !== group && r.saved.platforms.instagram.status === "scheduled" && r.saved.platforms.youtube.status === "scheduled" && r.saved.youtube_title === "Own title" && r.saved.ai_content && (await left("ig1")).status === "published", r);
+  check("but not without a time, or one that isn't posted yet", /when to post/.test((await call("schedule_post", { account: AI, post_again: group })).error) && /hasn't been posted/.test((await call("schedule_post", { account: AI, post_again: r.saved.id, at: later(60) })).error));
+  const drafted = await call("schedule_post", { account: AI, id: r.saved.id, draft: true });
+  check("a planned one moves back to drafts", drafted.saved.platforms.instagram.status === "draft" && drafted.saved.platforms.youtube.status === "draft" && drafted.saved.files.length === 1);
+  instagramFile = false;
+  check("without the file, it says so", (await again()).files.length === 0 && /for the video again/.test((await call("schedule_post", { account: AI, post_again: group, at: later(70) })).error));
+  await call("delete_post", { account: AI, id: r.saved.id });
+  for (const id of ["ig1", "yt1"]) await store.removePost("999", id);
+}
 
 // settings and numbers
 const set = await call("change_settings", { account: AI, posting_times: ["18:00", "08:15"] });

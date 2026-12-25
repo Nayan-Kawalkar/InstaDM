@@ -17,7 +17,7 @@ const MAX_FILES = 20;
 const ZONE = getLocalTimeZone();
 const zoneName = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? ZONE;
 
-type Targets = Record<Platform, boolean>;
+export type Targets = Record<Platform, boolean>;
 /** 100 characters at most, never cutting a word or an emoji in half. */
 const fit = (s: string) => (s.length <= 100 ? s : s.slice(0, 101).replace(/\s+\S*$/, "").slice(0, 100).replace(/[\uD800-\uDBFF]$/, "").trim());
 /** A YouTube title from the caption, until someone writes their own. */
@@ -59,6 +59,8 @@ function fileProblem({ type, size = 0, seconds, width = 0, height = 0 }: PostFil
 interface Props {
   start: PostDraft;
   wasScheduled: boolean;
+  /** Set when a posted one goes out again: where it went, and whether its files are still there. */
+  again?: { to: Targets; noFiles: boolean };
   uploads: boolean;
   channel: Channel | null;
   /** The next free posting times. */
@@ -71,7 +73,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function PostForm({ start, wasScheduled, uploads, channel, slots, onConnect, save, remove, discardFiles, onClose }: Props) {
+export function PostForm({ start, wasScheduled, again, uploads, channel, slots, onConnect, save, remove, discardFiles, onClose }: Props) {
   const { data, confirm, change } = useStore();
   const [draft, setD] = useState(start);
   // Linked, copied and older files are measured here, so they can be checked too.
@@ -86,7 +88,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, slots, onConne
   const editing = Object.keys(start.ids).length > 0;
   const canYouTube = Boolean((channel && uploads) || start.ids.youtube) && !start.done.includes("youtube");
   // A new post goes to both unless someone says otherwise.
-  const [want, setWant] = useState<Targets>(editing ? { instagram: Boolean(start.ids.instagram), youtube: Boolean(start.ids.youtube) } : { instagram: hasInstagram || !canYouTube, youtube: canYouTube });
+  const [want, setWant] = useState<Targets>(editing ? { instagram: Boolean(start.ids.instagram), youtube: Boolean(start.ids.youtube) } : again ? { instagram: again.to.instagram, youtube: again.to.youtube && canYouTube } : { instagram: hasInstagram || !canYouTube, youtube: canYouTube });
   const [ownTitle, setOwnTitle] = useState(Boolean(start.title) && start.title !== titleFrom(start.caption));
   const title = ownTitle ? (d.title ?? "") : titleFrom(d.caption);
   // Both platforms share the caption, unless YouTube has its own text.
@@ -220,7 +222,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, slots, onConne
   const full = d.files.length >= maxFiles;
 
   return (
-    <Workspace title={editing ? "Edit post" : `Schedule a post${brand ? ` for ${brandLabel(brand)}` : ""}`} onClose={() => void close()}
+    <Workspace title={editing ? "Edit post" : again ? "Post again" : `Schedule a post${brand ? ` for ${brandLabel(brand)}` : ""}`} onClose={() => void close()}
         footer={
           <>
             {editing && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
@@ -233,6 +235,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, slots, onConne
           <Segmented label="Show" className="w-full lg:hidden" value={view} onChange={setView} options={[{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }]} />
           <div className={cx("flex min-w-0 flex-col gap-8", view === "preview" && "max-lg:hidden")}>
             {errors.length > 0 && <Alert tone="danger" title="Please check this" announce="assertive"><ul className="list-disc ps-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
+            {again?.noFiles && !d.files.length && <Alert tone="warning" title="Add the video or photo again">InstaDM deletes files a day after posting, and Instagram couldn't give this one back. The text and settings are still here.</Alert>}
             <section aria-label="Where to post" className="flex flex-col gap-2.5">
               <h3 className="text-sm font-medium text-fg">Post to</h3>
               <div className="grid gap-2.5 sm:grid-cols-2">

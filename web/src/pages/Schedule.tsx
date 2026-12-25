@@ -9,13 +9,14 @@ import { Month } from "../schedule/Month";
 import { Week } from "../schedule/Week";
 import { PostingOrder } from "../schedule/PostingOrder";
 import { PostingTimes } from "../schedule/PostingTimes";
-import { PostMenu, editable, type PostActions } from "../schedule/PostMenu";
+import { Reschedule } from "../schedule/Reschedule";
+import { PostMenu, canRepeat, editable, type PostActions } from "../schedule/PostMenu";
 import { fills, freeSlots, slotOn } from "../schedule/slots";
-import { PostForm } from "../schedule/PostForm";
+import { PostForm, type Targets } from "../schedule/PostForm";
 import { ConnectYouTube } from "../schedule/YouTube";
 import { Thumb } from "../schedule/Thumb";
 import { PlatformChip } from "../schedule/PlatformChip";
-import { PLATFORM, bundleFile, bundleName, bundleTime, bundles, isOpen, isWaiting, isYouTube, platformOf, timeOf, toDraft, typeName, type Bundle, type PostDraft, type ScheduleData } from "../schedule/types";
+import { PLATFORM, bundleFile, bundleName, bundleTime, bundles, isOpen, isWaiting, isYouTube, platformOf, timeOf, toCopy, toDraft, typeName, type Bundle, type PostDraft, type PostFile, type ScheduleData } from "../schedule/types";
 import { Alert, Badge, Button, Card, EmptyState, Segmented, Skeleton, toast } from "../ui";
 
 type Tab = "upcoming" | "draft" | "published" | "failed";
@@ -44,7 +45,9 @@ export default function Schedule() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("upcoming");
   const [view, setView] = useState<"week" | "list" | "month">("week");
-  const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean; from?: Bundle } | null>(null);
+  const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean; from?: Bundle; again?: { to: Targets; noFiles: boolean } } | null>(null);
+  const [timeFor, setTimeFor] = useState<Bundle | null>(null);
+  const copying = useRef(false);
   const [connecting, setConnecting] = useState(false);
   const [timing, setTiming] = useState(false);
   const [reordering, setReordering] = useState(false);
@@ -119,7 +122,7 @@ export default function Schedule() {
     openNew(slots.find((s) => !posts.some((b) => fills(b, s))) ?? slots.at(-1) ?? new Date(Date.now() + HOUR));
   };
   const move = (b: Bundle, at: Date) => {
-    const iso = at.toISOString(), draft = b[0].status === "draft";
+    const iso = at.toISOString(), draft = b.every((p) => p.status === "draft");
     // An unfinished draft needs its form first, already set to that time.
     if (draft && (!bundleFile(b) || b.some((p) => isYouTube(p) && !p.title))) return setForm({ from: b, wasScheduled: false, start: { ...toDraft(b), at: iso } });
     const before = info, day = dayName(at.getTime());
@@ -138,9 +141,27 @@ export default function Schedule() {
   };
   const takeOut = async (b: Bundle) => {
     setReordering(true);
-    await send({ action: "save", posts: b.map((p) => ({ ...p, at: null, draft: true })) }, "Taken out. It's in your drafts");
+    await send({ action: "save", posts: editable(b).map((p) => ({ ...p, at: null, draft: true })) }, "Moved to drafts. It won't be posted until you schedule it");
     setReordering(false);
   };
+  // Posted already: its files may be gone from here, and are then copied back from Instagram.
+  const withFiles = async (b: Bundle, use: (files: PostFile[]) => unknown) => {
+    if (copying.current) return;
+    copying.current = true;
+    if (!bundleFile(b)) toast.show("Getting the file back from Instagram", { description: "This can take a minute." });
+    try {
+      await use((await api<{ files: PostFile[] }>("/api/upload", { body: { account, again: b.map((p) => p.id) } })).files);
+    } catch (e) {
+      toast.error("That didn't work", { description: errorText(e) });
+    } finally {
+      copying.current = false;
+    }
+  };
+  const again = (b: Bundle) => withFiles(b, (files) => setForm({
+    wasScheduled: false, start: toCopy(b, files, freeSlots(times, posts, 1)[0]?.toISOString() ?? null), again: { to: { instagram: b.some((p) => !isYouTube(p)), youtube: b.some(isYouTube) }, noFiles: !files.length },
+  }));
+  const toDrafts = (b: Bundle) => !canRepeat(b) ? takeOut(b) : withFiles(b, (files) =>
+    send({ action: "save", posts: b.map(({ platform, title, madeForKids, aiContent, kind, caption, shareToFeed, automationId }) => ({ platform, title, madeForKids, aiContent, kind, caption, shareToFeed, automationId, files, at: null, draft: true })) }, files.length ? "Copied to drafts" : "Copied to drafts. Add its file again before you schedule it"));
   const open = (b: Bundle) => {
     if (b.some(isOpen)) return setForm({ from: b, wasScheduled: b.some((p) => p.status === "scheduled"), start: toDraft(b) });
     if (b.some((p) => p.status === "publishing")) return void toast.show("This post is going out right now");
@@ -164,7 +185,7 @@ export default function Schedule() {
     const key = bundleTime(b) ? dayName(bundleTime(b)) : "No date yet";
     days.set(key, [...(days.get(key) ?? []), b]);
   }
-  const actions: PostActions = { onOpen: open, onNow: (b) => void postNow(b), onRemove: (b) => void remove(b) };
+  const actions: PostActions = { onOpen: open, onNow: (b) => void postNow(b), onTime: (b) => setTimeFor(editable(b)), onDraft: (b) => void toDrafts(b), onAgain: (b) => void again(b), onRemove: (b) => void remove(b) };
   const timerLate = info && (!info.lastTick || Date.now() - Date.parse(info.lastTick) > HOUR);
 
   return (
@@ -206,7 +227,7 @@ export default function Schedule() {
         </>
       )}
       {form && info && (
-        <PostForm start={form.start} wasScheduled={form.wasScheduled} uploads={info.uploads} channel={info.youtube.channel} slots={freeSlots(times, posts, 3)} onConnect={() => setConnecting(true)} onClose={() => setForm(null)}
+        <PostForm start={form.start} wasScheduled={form.wasScheduled} again={form.again} uploads={info.uploads} channel={info.youtube.channel} slots={freeSlots(times, posts, 3)} onConnect={() => setConnecting(true)} onClose={() => setForm(null)}
           save={async (list, gone, draft) => {
             const ok = await send({ action: "save", posts: list.map((d) => ({ ...d, draft })), remove: gone }, draft ? "Draft saved" : list.length > 1 ? "Scheduled for Instagram and YouTube" : "Post scheduled");
             if (ok) setTab(draft ? "draft" : "upcoming");
@@ -215,6 +236,7 @@ export default function Schedule() {
           remove={async () => Boolean(form.from && (await remove(form.from)))}
           discardFiles={(urls) => void api("/api/schedule", { body: { account, action: "discardFiles", urls } }).catch(() => {})} />
       )}
+      {timeFor && <Reschedule b={timeFor} slots={freeSlots(times, posts, 4)} onSave={(at) => move(timeFor, at)} onClose={() => setTimeFor(null)} />}
       {timing && <PostingTimes times={times} save={(postingTimes) => change({ action: "saveSettings", settings: { postingTimes } }, "Posting times saved")} onClose={() => setTiming(false)} />}
       {connecting && info && <ConnectYouTube accountId={info.accountId} name={brand ? brandLabel(brand) : "this brand"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
     </>
@@ -222,7 +244,7 @@ export default function Schedule() {
 }
 
 function Row({ b, ...actions }: PostActions & { b: Bundle }) {
-  const { onOpen, onNow } = actions;
+  const { onOpen, onNow, onAgain } = actions;
   const { data, media } = useStore();
   const ig = b.find((p) => !isYouTube(p));
   const auto = ig?.automationId && data.automations.find((a) => a.id === ig.automationId);
@@ -245,6 +267,7 @@ function Row({ b, ...actions }: PostActions & { b: Bundle }) {
       </div>
       <div className="ms-auto flex items-center gap-1">
         {failed ? <Button size="sm" variant="secondary" onPress={() => onNow(b)}>Try again</Button> : open.length > 0 && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={() => onOpen(b)}>Edit</Button>}
+        {canRepeat(b) && <Button size="sm" variant="secondary" aria-label={`Post ${name} again`} onPress={() => onAgain(b)}>Post again</Button>}
         <PostMenu b={b} {...actions} />
       </div>
       {b.filter((p) => p.error).map((p) => <p key={p.id} className={`basis-full text-sm wrap-anywhere ${p.status === "failed" ? "text-bad" : "text-fg-2"}`}>{PLATFORM[platformOf(p)]}: {p.status === "failed" ? p.error : `trying again. ${p.error}`}</p>)}

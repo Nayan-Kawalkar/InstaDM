@@ -70,6 +70,10 @@ export const bundleTime = (b: Bundle) => sortTime(lead(b));
 export const bundleName = (b: Bundle) => b.find((p) => p.title)?.title || b.find((p) => p.caption)?.caption || typeName(b[0]);
 export const bundleFile = (b: Bundle) => b.flatMap((p) => (p.filesGone ? [] : p.files))[0];
 
+/** A post as a new, unsaved one, to post it again. */
+export function toCopy(b: Bundle, files: PostFile[], at: string | null): PostDraft {
+  return { ...toDraft(b.map((p) => ({ ...p, status: "draft", files }))), group: null, ids: {}, done: [], at };
+}
 export function toDraft(b: Bundle): PostDraft {
   const open = b.filter(isOpen);
   const ig = open.find((p) => !isYouTube(p)), yt = open.find(isYouTube), any = ig ?? yt ?? b[0];
