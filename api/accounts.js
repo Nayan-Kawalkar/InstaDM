@@ -4,6 +4,7 @@ import { access, accountsWithLogin, createLogin, deleteLogin } from "../lib/logi
 import { matchAccount, publicAccount, removeAccount, saveAccount } from "../lib/accounts.js";
 import { identifyToken } from "../lib/instagram.js";
 import { getAutomations, getDaily, getSettings, getUnknownAccounts, storageConfigured } from "../lib/store.js";
+import { disconnect, getChannel, youtubeReady } from "../lib/youtube.js";
 import { claudeKeyInfo, createClaudeKey, revokeClaudeKey } from "../lib/claude-key.js";
 
 async function overview({ owner, accounts }) {
@@ -14,11 +15,12 @@ async function overview({ owner, accounts }) {
         const [autos, settings, daily] = await Promise.all([getAutomations(a.id), getSettings(a.id), getDaily(a.id, 30)]);
         const rows = Object.values(daily).flatMap((d) => Object.values(d));
         const sum = (k) => rows.reduce((n, r) => n + (r[k] ?? 0), 0);
-        return { ...publicAccount(a), hasLogin: logins.has(a.id), active: autos.filter((x) => x.enabled).length, total: autos.length, paused: settings.paused, month: { comments: sum("comments"), delivered: sum("delivered") } };
+        return { ...publicAccount(a), hasLogin: logins.has(a.id), youtube: await getChannel(a.id), active: autos.filter((x) => x.enabled).length, total: autos.length, paused: settings.paused, month: { comments: sum("comments"), delivered: sum("delivered") } };
       })
     ),
     // Other accounts and the Claude key (which opens every account) are the owner's business.
     unknown: owner ? (await getUnknownAccounts()).filter((u) => !accounts.some((a) => a.id === u.id)) : [],
+    youtubeReady: youtubeReady(),
     claude: owner ? await claudeKeyInfo() : null,
   };
 }
@@ -60,6 +62,7 @@ export async function POST(request) {
       }
       case "remove":
         await deleteLogin(String(body.id ?? ""));
+        if (!who.accounts.find((a) => a.id === body.id)?.fromEnv) await disconnect(String(body.id ?? ""));
         await removeAccount(String(body.id ?? ""));
         break;
       case "createLogin": {

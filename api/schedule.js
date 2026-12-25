@@ -2,15 +2,17 @@
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
 import { matchAccount } from "../lib/accounts.js";
-import { deleteFiles, deletePost, lastTick, publishNow, savePost, uploadsReady } from "../lib/posts.js";
+import { deleteFiles, deletePost, lastTick, publishNow, savePosts, uploadsReady } from "../lib/posts.js";
 import { getPosts, storageConfigured } from "../lib/store.js";
+import { getChannel, youtubeReady } from "../lib/youtube.js";
 
-const publicPost = ({ container, children, preparedAt, tries, ...p }) => p;
+const publicPost = ({ container, children, preparedAt, tries, session, size, ...p }) => p;
 
 const snapshot = async (acct) => ({
   accountId: acct.id,
   posts: (await getPosts(acct.id)).map(publicPost),
   uploads: uploadsReady(),
+  youtube: { ready: youtubeReady(), channel: await getChannel(acct.id) },
   lastTick: await lastTick(),
 });
 
@@ -37,7 +39,7 @@ export async function POST(request) {
     let r = {};
     switch (body.action) {
       case "save":
-        r = await savePost(acct, body.post ?? {});
+        r = await savePosts(acct, body.posts ?? [body.post ?? {}]);
         break;
       case "publishNow":
         r = await publishNow(acct, String(body.id ?? ""));

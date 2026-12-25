@@ -37,10 +37,10 @@ export function Month({ posts, onOpen, onNew }: { posts: Post[]; onOpen: (p: Pos
                 {d.getTime() >= today && <span className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Button size="xs" iconOnly variant="tertiary" leadingIcon={RiAddLine} aria-label={`Schedule a post on ${name}`} onPress={() => onNew(d)} /></span>}
               </span>
               {list.map((p) => (
-                <button key={p.id} type="button" onClick={() => onOpen(p)} title={p.caption || typeName(p)} aria-label={`${typeName(p)} at ${timeOf(new Date(sortTime(p)).toISOString())}, ${p.status}: ${p.caption.slice(0, 60)}`}
+                <button key={p.id} type="button" onClick={() => onOpen(p)} title={p.title || p.caption || typeName(p)} aria-label={`${typeName(p)} at ${timeOf(new Date(sortTime(p)).toISOString())}, ${p.status}: ${(p.title || p.caption).slice(0, 60)}`}
                   className="flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-control-sm bg-surface px-1 py-0.5 text-start text-caption text-fg hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-focus">
                   <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[p.status]}`} />
-                  <span className="truncate">{timeOf(new Date(sortTime(p)).toISOString())} {p.caption || typeName(p)}</span>
+                  <span className="truncate">{timeOf(new Date(sortTime(p)).toISOString())} {p.title || p.caption || typeName(p)}</span>
                 </button>
               ))}
             </li>

@@ -7,6 +7,7 @@ const KINDS: Record<string, [RemixiconComponentType, string, string]> = {
   follow_prompt: [RiUserAddLine, "Asked to follow:", "Couldn't ask to follow:"],
   delivered: [RiLink, "Delivered links to", "Couldn't deliver links to"],
   public_reply: [RiReplyLine, "Replied publicly to", "Couldn't reply publicly to"],
+  youtube: [RiCalendarCheckLine, "Uploaded to YouTube", "Couldn't upload to YouTube"],
   published: [RiCalendarCheckLine, "Posted to Instagram", "Couldn't post to Instagram"],
   claude_edit: [RiFlashlightLine, "Claude saved the auto-DM", "Claude couldn't save"],
   claude_delete: [RiDeleteBinLine, "Claude deleted the auto-DM", "Claude couldn't delete"],
@@ -29,7 +30,7 @@ export function ActivityFeed({ events, compact = false }: { events: ActivityEven
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-body-md text-fg wrap-anywhere">
-                {failed ? notDone : done} {!e.type.startsWith("claude_") && e.type !== "published" && <strong className="text-body-md-strong">{e.user ? "@" + e.user : "someone"}</strong>}
+                {failed ? notDone : done} {!e.type.startsWith("claude_") && !["published", "youtube"].includes(e.type) && <strong className="text-body-md-strong">{e.user ? "@" + e.user : "someone"}</strong>}
               </p>
               {detail && <p className="text-body-sm text-fg-secondary wrap-anywhere">{detail}</p>}
               {failed && <p className="mt-1 text-body-sm text-status-danger-text wrap-anywhere">{e.error ?? "Unknown error"}</p>}

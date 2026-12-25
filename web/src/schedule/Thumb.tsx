@@ -8,7 +8,7 @@ export function Thumb({ file, className, controls = false }: { file?: PostFile; 
     <span className={`relative grid shrink-0 place-items-center overflow-hidden bg-muted text-icon-tertiary ${className}`}>
       <Icon aria-hidden className="size-5" />
       {file?.type === "image" && <img key={file.url} src={file.url} alt="" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={(e) => { e.currentTarget.hidden = true; }} />}
-      {file?.type === "video" && <video key={file.url} src={`${file.url}#t=0.1`} preload="metadata" muted playsInline controls={controls} className="absolute inset-0 size-full object-cover" />}
+      {file?.type === "video" && file.url && <video key={file.url} src={`${file.url}#t=0.1`} preload="metadata" muted playsInline controls={controls} className="absolute inset-0 size-full object-cover" />}
     </span>
   );
 }

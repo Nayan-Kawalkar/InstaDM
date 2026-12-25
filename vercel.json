@@ -12,7 +12,7 @@
       ]
     },
     "api/schedule-publish.js": {
-      "maxDuration": 60,
+      "maxDuration": 300,
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",

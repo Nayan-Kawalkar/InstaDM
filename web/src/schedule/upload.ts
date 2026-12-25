@@ -8,6 +8,8 @@ const MAX_WIDTH = 1440;
 const TALLEST = 4 / 5;
 const WIDEST = 1.91;
 
+export type Use = "post" | "story" | "youtube";
+
 export class FileProblem extends Error {}
 
 /** Instagram only accepts JPEG, so other photos are converted here. */
@@ -52,20 +54,21 @@ const seconds = (file: File) =>
     v.src = url;
   });
 
-async function checkVideo(file: File, story: boolean) {
-  const [size, length] = story ? [100, 60] : [300, 900];
+async function checkVideo(file: File, use: Use) {
+  const [size, length] = { story: [100, 60], post: [300, 900], youtube: [500, Infinity] }[use];
   if (!/\.(mp4|mov|m4v)$/i.test(file.name) && !["video/mp4", "video/quicktime"].includes(file.type)) throw new FileProblem(`${file.name}: use an MP4 or MOV video.`);
   if (file.size > size * MB) throw new FileProblem(`${file.name} is ${Math.round(file.size / MB)} MB. The limit is ${size} MB.`);
   const s = await seconds(file);
-  if (s !== null && s < 3) throw new FileProblem(`${file.name}: videos must be at least 3 seconds long.`);
-  if (s !== null && s > length + 1) throw new FileProblem(`${file.name}: ${story ? "story videos can be up to 60 seconds" : "videos can be up to 15 minutes"}.`);
+  if (use !== "youtube" && s !== null && s < 3) throw new FileProblem(`${file.name}: videos must be at least 3 seconds long.`);
+  if (s !== null && s > length + 1) throw new FileProblem(`${file.name}: ${use === "story" ? "story videos can be up to 60 seconds" : "videos can be up to 15 minutes"}.`);
 }
 
-export async function uploadFile(file: File, accountId: string, story: boolean, onProgress: (percent: number) => void, signal: AbortSignal): Promise<PostFile> {
+export async function uploadFile(file: File, accountId: string, use: Use, onProgress: (percent: number) => void, signal: AbortSignal): Promise<PostFile> {
   const video = file.type.startsWith("video/") || /\.(mp4|mov|m4v)$/i.test(file.name);
   if (!video && !file.type.startsWith("image/") && !/\.hei[cf]$/i.test(file.name)) throw new FileProblem(`${file.name}: choose a photo or a video.`);
-  if (video) await checkVideo(file, story);
-  const body = video ? file : await photo(file, story);
+  if (use === "youtube" && !video) throw new FileProblem(`${file.name}: YouTube needs a video.`);
+  if (video) await checkVideo(file, use);
+  const body = video ? file : await photo(file, use === "story");
   const mov = /\.mov$/i.test(file.name) || file.type === "video/quicktime";
   const [name, contentType] = !video ? ["photo.jpg", "image/jpeg"] : mov ? ["video.mov", "video/quicktime"] : ["video.mp4", "video/mp4"];
   const r = await upload(`posts/${accountId}/${name}`, body, {

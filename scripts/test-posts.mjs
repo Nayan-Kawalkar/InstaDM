@@ -214,7 +214,7 @@ drive = page("Quota exceeded"); bad4.push([await add(), /too often/]);
 drive = serve(fileOf("heic")); bad4.push([await add(), /isn't an MP4/]);
 drive = serve(Buffer.from("just some text here")); bad4.push([await add(), /isn't an MP4/]);
 drive = serve(mp4, { "content-length": String(301 * 1024 * 1024) }); bad4.push([await add(), /over 300 MB/]);
-drive = serve(mp4, { "content-length": String(101 * 1024 * 1024) }); bad4.push([await add({ story: true }), /over 100 MB/]);
+drive = serve(mp4, { "content-length": String(101 * 1024 * 1024) }); bad4.push([await add({ use: "story" }), /over 100 MB/]);
 bad4.push([await add({ url: "https://example.com/v.mp4" }), /isn't a Google Drive/], [await add({ url: "https://drive.google.com/drive/folders/" + ID }), /one file/]);
 check("private, blocked, wrong or huge files are refused with a reason", bad4.every(([x, re]) => x.status === 400 && re.test(x.error)) && !stored.length);
 drive = serve(mp4, { "content-length": "9000" }); got = await add();

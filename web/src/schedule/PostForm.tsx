@@ -6,8 +6,8 @@ import { api, errorText } from "../api";
 import { Segmented } from "../components/common";
 import { useStore } from "../store";
 import { Thumb } from "./Thumb";
-import { FileProblem, uploadFile } from "./upload";
-import { timeOf, typeName, type PostDraft, type PostFile } from "./types";
+import { FileProblem, uploadFile, type Use } from "./upload";
+import { isYouTube, timeOf, typeName, type Channel, type PostDraft, type PostFile } from "./types";
 
 const MAX_FILES = 10;
 const ZONE = getLocalTimeZone();
@@ -26,13 +26,20 @@ function quickTimes() {
     .map(([day, d]) => ({ label: `${day}, ${timeOf((d as Date).toISOString())}`, iso: (d as Date).toISOString() }));
 }
 
-function problems(d: PostDraft) {
+interface Targets { instagram: boolean; youtube: boolean }
+
+function problems(d: PostDraft, to: Targets) {
   const e: string[] = [];
+  if (!to.instagram && !to.youtube) e.push("Choose where to post: Instagram, YouTube or both.");
+  if (to.youtube && (d.files.length > 1 || d.files.some((f) => f.type !== "video"))) e.push("YouTube takes one video. Remove the other files, or post to Instagram only.");
+  if (to.youtube && !d.title?.trim()) e.push("Add a title for YouTube.");
+  if (to.youtube && /[<>]/.test((d.title ?? "") + d.caption)) e.push("YouTube doesn't allow < or > in the title or description.");
   if (!d.files.length) e.push("Add a photo or video.");
-  if (d.kind === "story" && d.files.length > 1) e.push("A story can have one photo or video. Remove the others.");
+  if (to.instagram && d.kind === "story" && d.files.length > 1) e.push("A story can have one photo or video. Remove the others.");
   if (!d.at) e.push("Choose a date and time.");
   else if (Date.parse(d.at) < Date.now() - 60_000) e.push("That time has already passed. Choose a later one.");
-  if ((d.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > 30) e.push("Instagram allows up to 30 hashtags.");
+  if (to.instagram && d.caption.length > 2200) e.push("Instagram captions can be up to 2,200 characters.");
+  if (to.instagram && (d.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > 30) e.push("Instagram allows up to 30 hashtags.");
   return e;
 }
 
@@ -40,15 +47,22 @@ interface Props {
   start: PostDraft;
   wasScheduled: boolean;
   uploads: boolean;
-  save: (d: PostDraft, asDraft: boolean) => Promise<boolean>;
+  channel: Channel | null;
+  onConnect: () => void;
+  save: (posts: PostDraft[], asDraft: boolean) => Promise<boolean>;
   remove: () => Promise<boolean>;
   discardFiles: (urls: string[]) => void;
   onClose: () => void;
 }
 
-export function PostForm({ start, wasScheduled, uploads, save, remove, discardFiles, onClose }: Props) {
+export function PostForm({ start, wasScheduled, uploads, channel, onConnect, save, remove, discardFiles, onClose }: Props) {
   const { data, confirm } = useStore();
   const [d, setD] = useState(start);
+  // A new post can go to both. A saved one belongs to one of them.
+  const [to, setTo] = useState<Targets>({ instagram: !isYouTube(start), youtube: isYouTube(start) });
+  const story = to.instagram && d.kind === "story";
+  const use: Use = story ? "story" : to.instagram ? "post" : "youtube";
+  const maxFiles = story || to.youtube ? 1 : MAX_FILES;
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState<"" | "draft" | "schedule">("");
   const [uploading, setUploading] = useState<{ name: string; percent?: number } | null>(null);
@@ -76,15 +90,15 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
 
   async function add(list: FileList | File[]) {
     if (uploading) return;
-    const files = [...list].slice(0, (d.kind === "story" ? 1 : MAX_FILES) - d.files.length);
+    const files = [...list].slice(0, maxFiles - d.files.length);
     const failed: string[] = [];
-    if (files.length < list.length) failed.push(d.kind === "story" ? "A story can have one photo or video." : `A post can have up to ${MAX_FILES} photos and videos.`);
+    if (files.length < list.length) failed.push(to.youtube ? "YouTube takes one video at a time." : story ? "A story can have one photo or video." : `A post can have up to ${MAX_FILES} photos and videos.`);
     for (const f of files) {
       if (abort.current.signal.aborted) return;
       setUploading({ name: f.name, percent: 0 });
       let going = true; // the last progress report can arrive after the upload is done
       try {
-        const done = await uploadFile(f, data.accountId!, d.kind === "story", (percent) => going && setUploading({ name: f.name, percent }), abort.current.signal);
+        const done = await uploadFile(f, data.accountId!, use, (percent) => going && setUploading({ name: f.name, percent }), abort.current.signal);
         uploaded.current.push(done.url);
         if (abort.current.signal.aborted) return discardFiles([done.url]);
         setD((x) => ({ ...x, files: [...x.files, done] }));
@@ -106,7 +120,7 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
     if (/^https:\/\/(drive|docs|drive\.usercontent)\.google\.com\//i.test(url)) {
       setUploading({ name: "Copying from Google Drive" });
       try {
-        file = (await api<{ file: PostFile }>("/api/import", { body: { account: data.accountId, url, story: d.kind === "story" } })).file;
+        file = (await api<{ file: PostFile }>("/api/import", { body: { account: data.accountId, url, use } })).file;
       } catch (e) {
         if (!abort.current.signal.aborted) show([errorText(e)]);
         return;
@@ -139,19 +153,22 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
     onClose();
   }
   async function submit(asDraft: boolean) {
-    const list = asDraft ? [] : problems(d);
+    const list = asDraft ? [] : problems(d, to);
     show(list);
     if (list.length) return;
     if (asDraft && wasScheduled && !(await confirm({ title: "Turn this into a draft?", body: "It won't be posted until you schedule it again.", action: "Make it a draft" }))) return;
     setBusy(asDraft ? "draft" : "schedule");
-    if (await save(d, asDraft)) {
+    const posts: PostDraft[] = [];
+    if (to.instagram || !to.youtube) posts.push({ ...d, platform: "instagram" });
+    if (to.youtube) posts.push({ ...d, platform: "youtube", kind: "post" });
+    if (await save(posts, asDraft)) {
       cleanUp(d.files);
       onClose();
     } else setBusy("");
   }
 
   const autos = data.automations.filter((a) => a.scope === "media");
-  const full = d.files.length >= (d.kind === "story" ? 1 : MAX_FILES);
+  const full = d.files.length >= maxFiles;
 
   return (
     <Drawer isOpen onOpenChange={(open) => !open && void close()} className="max-w-4xl">
@@ -169,7 +186,17 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
         <div ref={top} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="flex min-w-0 flex-col gap-6">
             {errors.length > 0 && <Alert tone="danger" title="Please check this" announce="assertive"><ul className="list-disc ps-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
-            <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />
+            {d.id ? null : (
+              <section aria-label="Where to post" className="flex flex-col gap-2">
+                <h3 className="text-body-sm-strong text-fg">Post to</h3>
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                  <Checkbox isSelected={to.instagram} onChange={(instagram) => setTo({ ...to, instagram })}>Instagram</Checkbox>
+                  <Checkbox isSelected={to.youtube} isDisabled={!channel} onChange={(youtube) => { setTo({ ...to, youtube }); if (youtube) set({ kind: "post" }); }}>{channel ? `YouTube (${channel.title})` : "YouTube"}</Checkbox>
+                  {!channel && <Button size="xs" variant="secondary" onPress={onConnect}>Connect YouTube</Button>}
+                </div>
+              </section>
+            )}
+            {to.instagram && !to.youtube && <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />}
 
             <section aria-label="Photos and videos" className="flex flex-col gap-3">
               {d.files.length > 0 && (
@@ -194,9 +221,9 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
                 <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}
                   className={`flex flex-col items-center gap-3 rounded-surface border border-dashed p-6 text-center ${over ? "border-accent-600 bg-surface-hover" : "border-line-control bg-surface"}`}>
                   <RiUploadCloud2Line aria-hidden className="size-6 text-icon-secondary" />
-                  <p className="text-body-sm text-fg-secondary">{d.kind === "story" ? "One photo, or a video up to 60 seconds." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
+                  <p className="text-body-sm text-fg-secondary">{story ? "One photo, or a video up to 60 seconds." : use === "youtube" ? "One video, up to 500 MB. Vertical videos up to 3 minutes become Shorts." : to.youtube ? "One video, up to 15 minutes and 300 MB. It becomes a reel, and a Short if it's vertical and up to 3 minutes." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
                   <Button size="sm" variant="secondary" onPress={() => picker.current?.click()}>{d.files.length ? "Add more" : "Choose files"}</Button>
-                  <input ref={picker} type="file" hidden multiple={d.kind === "post"} accept="image/*,video/mp4,video/quicktime,.mov,.mp4" onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ""; }} />
+                  <input ref={picker} type="file" hidden multiple={maxFiles > 1} accept={to.youtube ? "video/mp4,video/quicktime,.mov,.mp4" : "image/*,video/mp4,video/quicktime,.mov,.mp4"} onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ""; }} />
                 </div>
               )}
               {!full && !uploading && (
@@ -213,17 +240,24 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
               )}
             </section>
 
-            {d.kind === "post" && <Textarea label="Caption" autoResize rows={5} maxLength={2200} showCount placeholder="Write a caption, with #hashtags and @mentions" value={d.caption} onChange={(caption) => set({ caption })} />}
+            {to.youtube && <Input label="YouTube title" maxLength={100} hint={`${(d.title ?? "").length}/100`} value={d.title ?? ""} onChange={(title) => set({ title })} />}
+            {!story && <Textarea label={to.instagram ? (to.youtube ? "Instagram caption and YouTube description" : "Caption") : "Description"} autoResize rows={5} maxLength={to.instagram ? 2200 : 5000} showCount placeholder="Write a caption, with #hashtags and @mentions" value={d.caption} onChange={(caption) => set({ caption })} />}
 
             <section aria-label="When" className="flex flex-col gap-3">
               <DateTimePicker label={`Post at (${zoneName})`} hideTimeZone value={d.at ? fromDate(new Date(d.at), ZONE) : null} minValue={nowIn(ZONE)} onChange={(v) => set({ at: v ? v.toDate().toISOString() : null })} />
               <div className="flex flex-wrap gap-2">{quickTimes().map((t) => <Button key={t.iso} size="xs" variant="secondary" onPress={() => set({ at: t.iso })}>{t.label}</Button>)}</div>
             </section>
 
-            {d.kind === "post" && (
+            {to.youtube && (
+              <section aria-label="YouTube options" className="flex flex-col gap-3">
+                <Checkbox isSelected={Boolean(d.madeForKids)} onChange={(madeForKids) => set({ madeForKids })}>This video is made for kids</Checkbox>
+                <Checkbox isSelected={Boolean(d.aiContent)} onChange={(aiContent) => set({ aiContent })}>It has realistic AI-made or altered people, voices or events</Checkbox>
+              </section>
+            )}
+            {to.instagram && !story && (
               <section aria-label="Options" className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
-                  <span id="post-auto" className="text-body-sm-strong text-fg">Auto-DM for this post</span>
+                  <span id="post-auto" className="text-body-sm-strong text-fg">{to.youtube ? "Auto-DM for the Instagram post" : "Auto-DM for this post"}</span>
                 <Select aria-labelledby="post-auto" value={d.automationId ?? "none"} onChange={(k) => set({ automationId: !k || k === "none" ? null : String(k) })}>
                   {[<SelectItem key="none" id="none">None</SelectItem>, ...autos.map((a) => <SelectItem key={a.id} id={a.id!}>{a.name}</SelectItem>)]}
                 </Select>
@@ -233,23 +267,24 @@ export function PostForm({ start, wasScheduled, uploads, save, remove, discardFi
               </section>
             )}
           </div>
-          <PostPreview d={d} />
+          <PostPreview d={d} channel={to.instagram ? null : channel} />
         </div>
       </Dialog>
     </Drawer>
   );
 }
 
-function PostPreview({ d }: { d: PostDraft }) {
+function PostPreview({ d, channel }: { d: PostDraft; channel: Channel | null }) {
   const { data } = useStore();
   return (
     <aside aria-label="Preview" className="overflow-hidden rounded-panel border border-line bg-surface shadow-raised lg:sticky lg:top-0">
       <div className="flex items-center justify-between px-4 py-3">
-        <span className="truncate text-body-md-strong text-fg">{data.account.ok ? "@" + data.account.username : "Your account"}</span>
-        <span className="text-caption text-fg-secondary">{typeName(d)}</span>
+        <span className="truncate text-body-md-strong text-fg">{channel ? channel.title : data.account.ok ? "@" + data.account.username : "Your account"}</span>
+        <span className="text-caption text-fg-secondary">{typeName(channel ? { ...d, platform: "youtube" } : d)}</span>
       </div>
       <Thumb file={d.files[0]} controls className={`w-full ${d.kind === "story" || (d.files.length === 1 && d.files[0].type === "video") ? "aspect-9/16" : "aspect-4/5"}`} />
       {d.files.length > 1 && <p className="px-4 pt-3 text-caption text-fg-secondary">1 of {d.files.length}</p>}
+      {channel && d.title && <p className="px-4 pt-3 text-body-md-strong text-fg wrap-anywhere">{d.title}</p>}
       {d.kind === "post" && <p className="line-clamp-6 px-4 py-3 text-body-sm whitespace-pre-wrap text-fg wrap-anywhere">{d.caption || <span className="text-fg-secondary">Your caption shows here</span>}</p>}
     </aside>
   );

@@ -1,0 +1,160 @@
+// Offline test of YouTube sign-in and uploads, with Google mocked: `npm test`
+Object.assign(process.env, { VERIFY_TOKEN: "v", APP_SECRET: "s", DASHBOARD_PASSWORD: "hunter2", IG_USER_ID: "999", IG_ACCESS_TOKEN: "IGAA-one", BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_store123_x", GOOGLE_CLIENT_ID: "cid", GOOGLE_CLIENT_SECRET: "csecret" });
+for (const k of ["KV_REST_API_URL", "UPSTASH_REDIS_REST_URL", "VERCEL"]) delete process.env[k];
+
+let clock = Date.parse("2030-01-01T10:00:00Z");
+const RealDate = Date;
+globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } };
+const MIN = 60_000, realTimeout = globalThis.setTimeout;
+let timers = [];
+globalThis.setTimeout = (fn, ms = 0) => { timers.push({ at: clock + ms, fn }); return { unref() {} }; };
+const settle = async () => { for (let i = 0; i < 80; i++) await new Promise((r) => realTimeout(r, 0)); };
+const advanceTo = async (t) => {
+  for (let i = 0; i < 60; i++) {
+    const due = timers.filter((x) => x.at <= t).sort((a, b) => a.at - b.at)[0];
+    if (!due) break;
+    timers.splice(timers.indexOf(due), 1); clock = Math.max(clock, due.at); due.fn(); await settle();
+  }
+  clock = Math.max(clock, t);
+};
+
+// ---- a pretend Google and file storage ----
+const FILE = Buffer.alloc(40 * 1024 * 1024 + 123, 5); // three pieces
+let g;
+const reset = () => (g = { sessions: [], videos: [], deleted: 0, revoked: 0, igPublished: 0, scope: "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly", channel: "UC1", refresh: null, start: null, put: null, slow: 0 });
+reset();
+const J = (d, s = 200, headers = {}) => new Response(JSON.stringify(d), { status: s, headers });
+const yerr = (reason, s) => J({ error: { message: reason, errors: [{ reason }] } }, s);
+globalThis.fetch = async (url, o = {}) => {
+  const u = new URL(url), h = new Headers(o.headers);
+  if (u.host === "oauth2.googleapis.com") {
+    const b = new URLSearchParams(String(o.body));
+    if (u.pathname === "/revoke") { g.revoked++; return J({}); }
+    if (b.get("client_secret") !== "csecret") return J({ error: "invalid_client" }, 401);
+    if (b.get("grant_type") === "authorization_code") return b.get("code") === "good" ? J({ access_token: "at", refresh_token: "secret-refresh-" + g.channel, scope: g.scope }) : J({ error: "invalid_grant" }, 400);
+    return g.refresh?.() ?? J({ access_token: "at-" + b.get("refresh_token") });
+  }
+  if (u.pathname === "/youtube/v3/channels") return J({ items: g.channel ? [{ id: g.channel, snippet: { title: "Chan " + g.channel, thumbnails: {} } }] : [] });
+  if (u.pathname === "/upload/youtube/v3/videos") {
+    const no = g.start?.(); if (no) return no;
+    const s = { meta: JSON.parse(o.body), got: 0, size: Number(h.get("x-upload-content-length")), auth: h.get("authorization"), at: clock };
+    g.sessions.push(s); return new Response("{}", { headers: { location: "https://www.googleapis.com/upload/session/" + (g.sessions.length - 1) } });
+  }
+  if (u.pathname.startsWith("/upload/session/")) {
+    const s = g.sessions[u.pathname.split("/").pop()];
+    const range = h.get("content-range"), m = range.match(/bytes (\d+)-(\d+)\/(\d+)/);
+    if (s.gone) return new Response("", { status: 404 });
+    if (m) {
+      clock += g.slow;
+      if (Number(m[1]) !== s.got) throw new Error("gap in the upload");
+      s.got = Number(m[2]) + 1; s.pieces = (s.pieces ?? 0) + 1;
+      if (o.body.length !== s.got - Number(m[1])) throw new Error("wrong length");
+    }
+    const done = s.got === s.size;
+    if (done && !s.video) { s.video = { id: "vid" + (g.videos.length + 1) }; g.videos.push(s); }
+    const no = m && g.put?.(s); if (no) return no;
+    return done ? J(s.video) : new Response(null, { status: 308, headers: s.got ? { range: `bytes=0-${s.got - 1}` } : {} });
+  }
+  if (u.host.endsWith("blob.vercel-storage.com")) {
+    if (o.method === "HEAD") return new Response(null, { headers: { "content-length": String(FILE.length) } });
+    const [, a, b] = h.get("range").match(/(\d+)-(\d+)/).map(Number); return new Response(FILE.subarray(a, b + 1), { status: 206 });
+  }
+  if (u.host === "vercel.com") { if (u.pathname.endsWith("/delete")) { g.deleted++; return J({}); } return J({ blobs: [], hasMore: false }); }
+  if (u.pathname.endsWith("/media_publish")) { g.igPublished++; return J({ id: "ig1" }); }
+  return J({ id: "c1", status_code: "FINISHED", permalink: "https://www.instagram.com/p/x" });
+};
+
+const store = await import("../lib/store.js"), posts = await import("../lib/posts.js"), yt = await import("../lib/youtube.js");
+const { saveAccount, getAccounts } = await import("../lib/accounts.js"), { createLogin } = await import("../lib/logins.js");
+const auth = await import("../api/auth.js"), api = await import("../api/youtube.js"), sched = await import("../api/schedule.js"), accs = await import("../api/accounts.js");
+await saveAccount({ id: "5551", token: "IGAA-two", username: "second" });
+const A = (await getAccounts()).find((a) => a.id === "999");
+let bad = 0; const say = console.log; console.error = () => {};
+const check = (name, ok) => { if (!ok) bad++; say(`${ok ? "PASS" : "FAIL"}  ${name}`); };
+const login = async (password) => (await auth.POST(new Request("http://localhost/api/auth", { method: "POST", body: JSON.stringify({ password }) }))).headers.get("set-cookie").split(";")[0];
+const owner = await login("hunter2"), second = await login(await createLogin("5551"));
+
+// ---- sign-in ----
+const start = (acct, cookie) => api.GET(new Request("https://app.test/api/youtube?account=" + acct, { headers: { cookie } }));
+const back = async (s, code = "good", over = {}) => {
+  const state = over.state ?? new URL(s.headers.get("location")).searchParams.get("state");
+  const r = await api.GET(new Request(`https://app.test/api/youtube?state=${state}${code ? "&code=" + code : "&error=access_denied"}`, { headers: { cookie: over.cookie ?? s.headers.get("set-cookie").split(";")[0] } }));
+  return r.headers.get("location");
+};
+check("starting needs a login, and only for your own account", (await start("999", "")).status === 401 && (await start("999", second)).status === 404);
+let s = await start("999", owner);
+const gUrl = new URL(s.headers.get("location"));
+check("Google is asked for the right things", s.status === 302 && gUrl.host === "accounts.google.com" && gUrl.searchParams.get("redirect_uri") === "https://app.test/api/youtube" && gUrl.searchParams.get("access_type") === "offline" && !gUrl.href.includes("csecret"));
+const other = await start("5551", second);
+check("a sign-in link made by someone else doesn't work in your browser", (await back(s, "good", { cookie: "" })).includes("expired") && (await back(s, "good", { cookie: other.headers.get("set-cookie").split(";")[0] })).includes("expired") && (await back(s, "good", { cookie: s.headers.get("set-cookie").split(";")[0].replace(".999.", ".5551.") })).includes("expired") && !(await yt.getChannel("999")));
+check("cancelled or refused sign-ins are explained", (await back(s, "")).includes("cancelled") && (await back(s, "bad")).includes("failed"));
+g.scope = "https://www.googleapis.com/auth/youtube.readonly"; const noScope = await back(s); reset(); g.channel = null; const noChannel = await back(s); reset();
+check("missing permission or no channel is explained", noScope.includes("permission") && noChannel.includes("nochannel") && !(await yt.getChannel("999")));
+check("connected", (await back(s)).endsWith("youtube=connected#accounts") && (await yt.getChannel("999")).title === "Chan UC1" && !(await yt.getChannel("5551")));
+const seen = await (await sched.GET(new Request("http://localhost/api/schedule?account=999", { headers: { cookie: owner } }))).text() + await (await accs.GET(new Request("http://localhost/api/accounts", { headers: { cookie: owner } }))).text();
+check("the token is encrypted and never sent to the browser", !seen.includes("secret-refresh") && !(await store.getShared("youtube:999")).includes("secret-refresh") && seen.includes("Chan UC1"));
+clock += 11 * MIN; check("an old sign-in link stops working", (await back(s)).includes("expired"));
+
+// ---- scheduling ----
+const file = [{ url: "https://store123.public.blob.vercel-storage.com/posts/999/video-abc.mp4", type: "video" }];
+const inMin = (m) => new Date(clock + m * MIN).toISOString();
+const video = (o = {}) => ({ platform: "youtube", files: file, title: "My video", caption: "About it", at: inMin(120), ...o });
+const errors = [video({ title: "" }), video({ title: "x".repeat(101) }), video({ title: "a <b>" }), video({ files: [...file, ...file] }), video({ files: [{ url: file[0].url, type: "image" }] }), video({ caption: "é".repeat(2501) })].map((p) => posts.checkPost(p).error);
+check("bad YouTube posts are refused", errors.every(Boolean) && !posts.checkPost(video({ caption: "x".repeat(4000) })).error);
+check("only files from this account's own folder are read", /upload the video/.test((await posts.savePost(A, video({ files: [{ url: "https://example.com/v.mp4", type: "video" }] }))).error) && /upload the video/.test((await posts.savePost(A, video({ files: [{ url: file[0].url.replace("999", "5551"), type: "video" }] }))).error));
+const B = (await getAccounts()).find((a) => a.id === "5551");
+check("needs a connected channel", /Connect a YouTube/.test((await posts.savePost(B, video({ files: [{ url: file[0].url.replace("999", "5551"), type: "video" }] }))).error));
+
+reset(); let r = await posts.savePost(A, video({ madeForKids: false, aiContent: true })); const due = Date.parse(r.post.at);
+await posts.tick(); await advanceTo(clock + MIN);
+check("nothing is uploaded hours ahead", !g.sessions.length);
+clock = due - 50 * MIN; await posts.tick(); await advanceTo(due - 29 * MIN);
+let v = g.videos[0], p = await store.getPost("999", r.post.id);
+check("uploaded half an hour early, in pieces, complete", g.videos.length === 1 && v.pieces === 3 && v.got === FILE.length && Math.abs(v.at - (due - 30 * MIN)) < 2000);
+check("private until YouTube publishes it at the exact time", v.meta.status.privacyStatus === "private" && Date.parse(v.meta.status.publishAt) === due && v.meta.snippet.title === "My video" && v.meta.snippet.description === "About it" && v.meta.status.containsSyntheticMedia === true && v.meta.status.selfDeclaredMadeForKids === false && v.auth === "Bearer at-secret-refresh-UC1");
+check("shown as waiting, with its link, and the file is deleted", p.status === "published" && Date.parse(p.publishedAt) === due && p.permalink === "https://youtu.be/vid1" && g.deleted === 1);
+await posts.tick(); await posts.processPost({ acctId: "999", id: p.id }); await advanceTo(clock + 40 * MIN);
+check("never uploaded again", g.sessions.length === 1);
+
+reset(); r = await posts.savePost(A, video({ at: inMin(10) })); await advanceTo(clock + 3 * MIN);
+check("due soon: uploads now, public at its time", g.videos.length === 1 && g.videos[0].meta.status.publishAt);
+reset(); r = await posts.savePost(A, video({ draft: true })); await posts.publishNow(A, r.post.id); await advanceTo(clock + MIN);
+check("post now goes public straight away", g.videos[0]?.meta.status.privacyStatus === "public" && !g.videos[0].meta.status.publishAt);
+
+// ---- things going wrong ----
+reset(); g.slow = 80_000; r = await posts.savePost(A, video({ at: inMin(20) })); await advanceTo(clock + 9 * MIN);
+check("a slow upload carries on in the next run", g.sessions.length === 1 && g.videos.length === 1 && (await store.getPost("999", r.post.id)).status === "published");
+reset(); let lost = true; g.put = (x) => { if (x.video && lost) { lost = false; throw new TypeError("connection lost"); } };
+r = await posts.savePost(A, video({ at: inMin(20) })); await advanceTo(clock + 10 * MIN);
+check("the last answer got lost: not uploaded twice", g.sessions.length === 1 && g.videos.length === 1 && (await store.getPost("999", r.post.id)).permalink.endsWith("vid1"));
+reset(); let once = true; g.put = (x) => { if (once) { once = false; return new Response("", { status: 503 }); } };
+r = await posts.savePost(A, video({ at: inMin(20) })); await advanceTo(clock + 10 * MIN);
+check("a YouTube hiccup is retried from where it stopped", g.sessions.length === 1 && g.videos.length === 1);
+reset(); g.start = () => yerr("uploadLimitExceeded", 400); r = await posts.savePost(A, video({ at: inMin(20) })); await advanceTo(clock + 10 * MIN); p = await store.getPost("999", r.post.id);
+check("YouTube says no: fails once with the reason", p.status === "failed" && /daily upload limit/.test(p.error) && (await store.getActivity("999"))[0].type === "youtube");
+reset(); g.refresh = () => J({ error: "invalid_grant" }, 400); r = await posts.savePost(A, video({ at: inMin(20) })); await advanceTo(clock + 10 * MIN); p = await store.getPost("999", r.post.id);
+check("access ended: asks to reconnect", p.status === "failed" && /Connect the channel again/.test(p.error));
+g.refresh = null; await posts.publishNow(A, p.id); await advanceTo(clock + 2 * MIN);
+check("try again works after reconnecting", (await store.getPost("999", p.id)).status === "published");
+
+// ---- both at once ----
+reset();
+const ask = (b, cookie = owner) => sched.POST(new Request("http://localhost/api/schedule", { method: "POST", headers: { cookie }, body: JSON.stringify(b) }));
+const n = (await store.getPosts("999")).length, both = { at: inMin(60), files: [{ url: file[0].url.replace("abc", "both"), type: "video" }] }, pair = [{ ...video(both), platform: "instagram" }, video(both)];
+const half = await ask({ account: "999", action: "save", posts: [pair[0], { ...pair[1], title: "" }] });
+check("both or neither: one mistake saves nothing", half.status === 400 && (await store.getPosts("999")).length === n);
+const okBoth = await (await ask({ account: "999", action: "save", posts: pair })).json();
+clock += 31 * MIN; await posts.tick(); await advanceTo(clock + 5 * MIN);
+check("YouTube first, and the file is kept for Instagram", okBoth.posts.length === n + 2 && !("session" in okBoth.posts[0]) && g.videos.length === 1 && !g.igPublished && g.deleted === 0);
+await posts.tick(); await advanceTo(clock + 30 * MIN);
+check("then Instagram, and then the file is deleted", g.igPublished === 1 && g.deleted === 1);
+
+// ---- disconnecting ----
+const off = (acct, cookie) => api.POST(new Request("http://localhost/api/youtube", { method: "POST", headers: { cookie }, body: JSON.stringify({ account: acct }) }));
+check("only your own channel can be disconnected", (await off("999", second)).status === 404 && (await off("999", "")).status === 401 && (await yt.getChannel("999")));
+await back(await start("5551", second)); await off("999", owner);
+const kept = g.revoked === 0; await off("5551", second);
+check("disconnecting forgets the token and ends Google's permission", kept && g.revoked === 1 && !(await yt.getChannel("999")) && !(await store.getShared("youtube:5551")));
+
+say(bad ? `\n${bad} failed` : "\nAll YouTube checks passed");
+process.exit(bad ? 1 : 0);

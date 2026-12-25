@@ -6,16 +6,18 @@ import { Count, Cover, PageHeader, Segmented } from "../components/common";
 import { useStore } from "../store";
 import { Month } from "../schedule/Month";
 import { PostForm } from "../schedule/PostForm";
+import { ConnectYouTube } from "../schedule/YouTube";
 import { Thumb } from "../schedule/Thumb";
-import { sortTime, timeOf, typeName, type Post, type PostDraft, type ScheduleData } from "../schedule/types";
+import { isWaiting, isYouTube, sortTime, timeOf, typeName, type Post, type PostDraft, type ScheduleData } from "../schedule/types";
 
 type Tab = "upcoming" | "draft" | "published" | "failed";
 const TAB_OF: Record<Post["status"], Tab> = { scheduled: "upcoming", publishing: "upcoming", draft: "draft", published: "published", failed: "failed" };
+const tabOf = (p: Post) => (isWaiting(p) ? "upcoming" : TAB_OF[p.status]);
 const EMPTY: Record<Tab, [string, string]> = {
-  upcoming: ["Nothing scheduled", "Schedule a reel, photo, carousel or story, and it's posted for you."],
+  upcoming: ["Nothing scheduled", "Schedule a reel, photo, carousel, story or YouTube video, and it's posted for you."],
   draft: ["No drafts", "Save a post as a draft to finish it later."],
-  published: ["Nothing posted from here yet", "Posts show up here once they're on Instagram."],
-  failed: ["No failed posts", "If Instagram refuses a post, it's kept here with the reason."],
+  published: ["Nothing posted from here yet", "Posts show up here once they're public."],
+  failed: ["No failed posts", "If Instagram or YouTube refuses a post, it's kept here with the reason."],
 };
 const HOUR = 3600_000;
 
@@ -33,6 +35,7 @@ export default function Schedule() {
   const [tab, setTab] = useState<Tab>("upcoming");
   const [view, setView] = useState<"list" | "month">("list");
   const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean } | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const published = useRef<number | null>(null);
 
   const show = useCallback((next: ScheduleData) => {
@@ -58,7 +61,7 @@ export default function Schedule() {
   useEffect(() => { void load(); }, [load]);
 
   // Follow along while a post is about to go out.
-  const soon = info?.posts.some((p) => TAB_OF[p.status] === "upcoming" && Date.parse(p.at!) < Date.now() + 60_000) ?? false;
+  const soon = info?.posts.some((p) => TAB_OF[p.status] === "upcoming" && (p.status === "publishing" || Date.parse(p.at!) < Date.now() + 60_000)) ?? false;
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) void load(); }, soon ? 6000 : 60_000);
     return () => clearInterval(timer);
@@ -76,10 +79,10 @@ export default function Schedule() {
   }
   const remove = async (id: string, status: Post["status"]) =>
     (await confirm(status === "published"
-      ? { title: "Remove from this list?", body: "The post stays on Instagram.", action: "Remove" }
+      ? { title: "Remove from this list?", body: "This only clears it from InstaDM. The post itself stays, and a waiting YouTube video still goes public. Change that in YouTube Studio.", action: "Remove" }
       : { title: "Delete this post?", body: "It won't be posted, and its files are deleted. This can't be undone.", action: "Delete", danger: true })) && send({ action: "delete", id }, status === "published" ? "Removed" : "Post deleted");
   async function postNow(p: Post) {
-    if (await confirm({ title: "Post this to Instagram now?", body: `It goes public on ${data.account.ok ? "@" + data.account.username : "this account"} in about a minute.`, action: "Post now" })) {
+    if (await confirm({ title: `Post this to ${isYouTube(p) ? "YouTube" : "Instagram"} now?`, body: isYouTube(p) ? `It goes public on ${info?.youtube.channel?.title ?? "your channel"} as soon as it's uploaded.` : `It goes public on ${data.account.ok ? "@" + data.account.username : "this account"} in about a minute.`, action: "Post now" })) {
       if (await send({ action: "publishNow", id: p.id }, "Posting now")) setTab("upcoming");
     }
   }
@@ -93,12 +96,12 @@ export default function Schedule() {
       return;
     }
     if (p.status === "publishing") return void toast.show("This post is going out right now");
-    const { id, kind, files, caption, at, shareToFeed, automationId } = p;
-    setForm({ wasScheduled: p.status === "scheduled", start: { id, kind, files, caption, at, shareToFeed, automationId } });
+    const { id, platform, title, madeForKids, aiContent, kind, files, caption, at, shareToFeed, automationId } = p;
+    setForm({ wasScheduled: p.status === "scheduled", start: { id, platform, title, madeForKids, aiContent, kind, files, caption, at, shareToFeed, automationId } });
   };
 
   const posts = info?.posts ?? [];
-  const inTab = (t: Tab) => posts.filter((p) => TAB_OF[p.status] === t);
+  const inTab = (t: Tab) => posts.filter((p) => tabOf(p) === t);
   const rows = inTab(tab).sort((a, b) => (tab === "upcoming" ? sortTime(a) - sortTime(b) : sortTime(b) - sortTime(a)));
   const days = new Map<string, Post[]>();
   for (const p of rows) {
@@ -109,7 +112,7 @@ export default function Schedule() {
 
   return (
     <>
-      <PageHeader title="Schedule" description="Plan reels, photos, carousels and stories. They're posted for you at the time you choose." actions={<Button leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
+      <PageHeader title="Schedule" description="Plan Instagram posts and YouTube videos. They're posted for you at the time you choose." actions={<Button leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
       {error && <Alert tone="danger" title="Couldn't load your schedule" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {info && !info.uploads && (
         <Alert tone="warning" title="Connect file storage to upload photos and videos">
@@ -143,15 +146,16 @@ export default function Schedule() {
         </>
       )}
       {form && info && (
-        <PostForm start={form.start} wasScheduled={form.wasScheduled} uploads={info.uploads} onClose={() => setForm(null)}
-          save={async (d, draft) => {
-            const ok = await send({ action: "save", post: { ...d, draft } }, draft ? "Draft saved" : "Post scheduled");
+        <PostForm start={form.start} wasScheduled={form.wasScheduled} uploads={info.uploads} channel={info.youtube.channel} onConnect={() => setConnecting(true)} onClose={() => setForm(null)}
+          save={async (list, draft) => {
+            const ok = await send({ action: "save", posts: list.map((d) => ({ ...d, draft })) }, draft ? "Draft saved" : list.length > 1 ? "Scheduled for Instagram and YouTube" : "Post scheduled");
             if (ok) setTab(draft ? "draft" : "upcoming");
             return ok;
           }}
           remove={async () => Boolean(form.start.id && (await remove(form.start.id, "draft")))}
           discardFiles={(urls) => void api("/api/schedule", { body: { account, action: "discardFiles", urls } }).catch(() => {})} />
       )}
+      {connecting && info && <ConnectYouTube accountId={info.accountId} name={data.account.ok ? "@" + data.account.username : "this account"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
     </>
   );
 }
@@ -160,21 +164,23 @@ function Row({ p, onOpen, onNow, onRemove }: { p: Post; onOpen: () => void; onNo
   const { data, media } = useStore();
   const auto = p.automationId && data.automations.find((a) => a.id === p.automationId);
   const posting = p.status === "publishing" || (p.status === "scheduled" && Date.parse(p.at!) <= Date.now());
-  const name = p.caption || typeName(p);
+  const name = p.title || p.caption || typeName(p);
+  const waiting = isWaiting(p);
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-line px-5 py-4 first:border-t-0">
-      {p.status === "published" ? <Cover media={media.items.find((m) => m.id === p.mediaId)} className="h-16 w-12 rounded-control-sm" /> : <Thumb file={p.files[0]} className="h-16 w-12 rounded-control-sm" />}
+      {p.status === "published" && !isYouTube(p) ? <Cover media={media.items.find((m) => m.id === p.mediaId)} className="h-16 w-12 rounded-control-sm" /> : <Thumb file={p.status === "published" ? { url: "", type: "video" } : p.files[0]} className="h-16 w-12 rounded-control-sm" />}
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 text-body-md-strong text-fg wrap-anywhere">{name}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
           {sortTime(p) > 0 && <span className="text-body-sm text-fg-secondary">{timeOf(new Date(sortTime(p)).toISOString())}</span>}
           <Chip color="neutral" variant="caption">{typeName(p)}</Chip>
-          {posting && <Chip color="blue" variant="caption">Posting now</Chip>}
+          {posting && <Chip color="blue" variant="caption">{isYouTube(p) ? "Uploading" : "Posting now"}</Chip>}
+          {waiting && <Chip color="lime" variant="caption">Uploaded, goes public then</Chip>}
           {auto && <Chip color="lime" variant="caption">{auto.name}</Chip>}
         </div>
       </div>
       <div className="ms-auto flex items-center gap-1">
-        {p.status === "published" ? p.permalink && <Link href={p.permalink} target="_blank" rel="noopener" className="px-2 text-body-sm">View on Instagram</Link>
+        {p.status === "published" ? p.permalink && <Link href={p.permalink} target="_blank" rel="noopener" className="px-2 text-body-sm">View on {isYouTube(p) ? "YouTube" : "Instagram"}</Link>
           : p.status === "failed" ? <Button size="sm" variant="secondary" onPress={onNow}>Try again</Button>
           : !posting && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={onOpen}>Edit</Button>}
         {p.status !== "publishing" && (

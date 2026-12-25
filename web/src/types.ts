@@ -33,7 +33,7 @@ export interface ActivityEvent {
 }
 
 export interface Account { id: string; username?: string | null; name?: string | null; picture?: string | null; hasToken?: boolean; fromEnv?: boolean; addedAt?: string | null }
-export interface ManagedAccount extends Account { hasLogin: boolean; active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
+export interface ManagedAccount extends Account { hasLogin: boolean; youtube: { id: string; title: string; picture: string | null } | null; active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
 
 export interface Settings { paused: boolean; sendResourceIfFollowCheckFails: boolean }
 
@@ -59,5 +59,6 @@ export interface Media { id: string; type: string; caption?: string; thumb?: str
 export interface AccountsData {
   accounts: ManagedAccount[];
   unknown: { id: string; lastSeen: string }[];
+  youtubeReady: boolean;
   claude: { active: boolean; lastUsed?: string | null } | null;
 }

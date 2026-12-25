@@ -17,7 +17,7 @@ export async function POST(request) {
       onBeforeGenerateToken: async (pathname, accountId) => {
         const acct = matchAccount(who.accounts, accountId);
         if (!acct || !pathname.startsWith(uploadFolder(acct.id)) || pathname.includes("..")) throw new Error("You can't upload there");
-        return { allowedContentTypes: ["image/jpeg", "video/mp4", "video/quicktime"], maximumSizeInBytes: 300 * 1024 * 1024, addRandomSuffix: true };
+        return { allowedContentTypes: ["image/jpeg", "video/mp4", "video/quicktime"], maximumSizeInBytes: 500 * 1024 * 1024, addRandomSuffix: true };
       },
     });
     return json(result);

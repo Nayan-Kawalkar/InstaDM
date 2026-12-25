@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Alert, Button, Card, CardHeader, Chip, CodeBlock, CopyButton, Dialog, Disclosure, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, PasswordField, Skeleton, toast } from "@windesign-ds/react";
-import { RiAddLine, RiDeleteBinLine, RiGroupLine, RiKey2Line, RiLockPasswordLine, RiMore2Fill } from "@remixicon/react";
+import { RiAddLine, RiDeleteBinLine, RiGroupLine, RiKey2Line, RiLockPasswordLine, RiMore2Fill, RiYoutubeLine } from "@remixicon/react";
 import { api, errorText } from "../api";
 import { AccountAvatar, Metric, PageHeader } from "../components/common";
 import { accountLabel, num, plural, timeAgo } from "../lib";
 import { useStore } from "../store";
+import { ConnectYouTube, takeSignInResult } from "../schedule/YouTube";
 import type { AccountsData, ManagedAccount } from "../types";
 
 export function Accounts() {
@@ -14,7 +15,14 @@ export function Accounts() {
   const [adding, setAdding] = useState<{ id: string } | null>(null);
   const [key, setKey] = useState("");
   const [loginFor, setLoginFor] = useState<ManagedAccount | null>(null);
+  const [youtubeFor, setYoutubeFor] = useState<ManagedAccount | null>(null);
   const { owner } = data;
+
+  useEffect(() => {
+    const r = takeSignInResult();
+    if (r?.ok) toast.success("YouTube connected", { description: "You can now schedule videos for it." });
+    else if (r) toast.error("YouTube isn't connected", { description: r.error });
+  }, []);
 
   const load = useCallback(async () => {
     setError("");
@@ -41,6 +49,16 @@ export function Accounts() {
     if (!(await confirm({ title: `Remove ${accountLabel(a)}?`, body, action: "Remove", danger: true })) || !(await send({ action: "remove", id: a.id }))) return;
     toast.success("Account removed");
     switchAccount(a.id === data.accountId ? null : data.accountId);
+  }
+  async function disconnectYouTube(a: ManagedAccount) {
+    if (!(await confirm({ title: `Disconnect ${a.youtube?.title}?`, body: "Videos still waiting to be uploaded won't go out. Anything already on YouTube stays there.", action: "Disconnect", danger: true }))) return;
+    try {
+      await api("/api/youtube", { body: { account: a.id } });
+      toast.success("YouTube disconnected");
+      await load();
+    } catch (e) {
+      toast.error("That didn't work", { description: errorText(e) });
+    }
   }
   async function createKey() {
     if (info?.claude?.active && !(await confirm({ title: "Make a new key?", body: "The old key stops working straight away.", action: "Make new key" }))) return;
@@ -91,6 +109,12 @@ export function Accounts() {
                     </MenuTrigger>}
                   </div>
                   {!a.hasToken && <Alert tone="danger" title="Needs a new access token" />}
+                  <div className="flex items-center gap-2">
+                    <RiYoutubeLine aria-hidden className="size-5 shrink-0 text-icon-secondary" />
+                    <span className="min-w-0 flex-1 truncate text-body-sm text-fg-secondary">{a.youtube ? a.youtube.title : "YouTube not connected"}</span>
+                    {a.youtube ? <Button size="xs" variant="tertiary" aria-label={`Disconnect YouTube from ${accountLabel(a)}`} onPress={() => disconnectYouTube(a)}>Disconnect</Button>
+                      : <Button size="xs" variant="secondary" aria-label={`Connect YouTube to ${accountLabel(a)}`} onPress={() => setYoutubeFor(a)}>Connect</Button>}
+                  </div>
                   <div className="mt-auto flex items-end justify-between border-t border-line pt-4">
                     <div className="flex gap-4" title="Last 30 days"><Metric value={num(a.month.comments)} label="comments" /><Metric value={num(a.month.delivered)} label="delivered" /></div>
                     {!owner ? <Button size="sm" variant="secondary" onPress={() => setAdding({ id: a.id })}>Update token</Button> : a.id === data.accountId ? <Chip color="lime">Managing now</Chip> : <Button size="sm" variant="secondary" onPress={() => { go("overview"); switchAccount(a.id); }}>Manage</Button>}
@@ -118,6 +142,7 @@ export function Accounts() {
           </Card>}
         </>
       )}
+      {youtubeFor && <ConnectYouTube accountId={youtubeFor.id} name={accountLabel(youtubeFor)} ready={Boolean(info?.youtubeReady)} onClose={() => setYoutubeFor(null)} />}
       {loginFor && <LoginDialog account={loginFor} onClose={() => setLoginFor(null)} send={send} />}
       {adding && <AccountDialog id={adding.id} onClose={() => setAdding(null)} />}
     </>

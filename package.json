@@ -10,7 +10,7 @@
     "build": "tsc -p web && vite build web -c web/vite.config.mjs",
     "dev": "vite web -c web/vite.config.mjs",
     "local": "node scripts/dev-server.mjs",
-    "test": "node scripts/test-local.mjs && node scripts/test-posts.mjs"
+    "test": "node scripts/test-local.mjs && node scripts/test-posts.mjs && node scripts/test-youtube.mjs"
   },
   "devDependencies": {
     "@internationalized/date": "3.12.4",

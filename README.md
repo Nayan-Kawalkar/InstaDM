@@ -22,6 +22,7 @@ insta-comment-bot/
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
 ├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
 ├─ lib/posts.js, api/schedule*.js, api/upload.js, api/import.js, lib/drive.js  ← scheduled posts
+├─ lib/youtube.js, api/youtube.js  ← connecting YouTube and uploading to it
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
 ├─ lib/store.js         ← Upstash Redis storage (automations, stats, activity)
 ├─ config.js            ← fallback rules used until storage is connected
@@ -82,6 +83,20 @@ Set up once:
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.
 
 Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 10 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Free Vercel Blob holds 1 GB.
+
+## YouTube
+
+In **Schedule a post**, tick **YouTube** next to or instead of Instagram, and add a title. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each Instagram account here can have its own channel.
+
+Set up once:
+
+1. In [Google Cloud](https://console.cloud.google.com) create a project and enable **YouTube Data API v3**.
+2. Set up the **OAuth consent screen**: External, then **Publish app**. In "Testing", Google ends the connection every 7 days.
+3. Create an **OAuth client ID** (Web application) with the redirect address `https://YOUR-SITE/api/youtube`.
+4. In Vercel add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then redeploy.
+5. In InstaDM → **Accounts**, choose **Connect** beside YouTube. Google may warn that the app isn't verified; it's your own app.
+
+Limits: 100 uploads a day for the whole project, one video of up to 500 MB per post, and the file must be uploaded here or come from Google Drive. Once a video is on YouTube, change it in YouTube Studio.
 
 ## Claude Code
 
