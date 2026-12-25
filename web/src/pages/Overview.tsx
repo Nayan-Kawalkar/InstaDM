@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from "recharts";
 import { RiAddLine, RiArrowRightSLine, RiCheckLine } from "@remixicon/react";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { Cover, Metric, PageHeader, Path } from "../components/common";
 import { autosForMedia, blankAutomation, brandLabel, captionShort, dayLabel, num, plural, rangeStats } from "../lib";
+import { DayChart } from "../components/DayChart";
 import { ComingUp, useSchedule } from "../schedule/ComingUp";
 import { useStore } from "../store";
 import type { Field } from "../types";
@@ -72,7 +72,7 @@ export default function Overview() {
             <h2 className="font-display text-lg font-semibold">Day by day</h2>
             <ul className="flex gap-4 text-sm text-fg-2"><Legend className="bg-chart-1">Comments</Legend><Legend className="bg-chart-2">Links received</Legend></ul>
           </div>
-          <Chart points={s.points} />
+          <DayChart points={s.points} />
           {s.total.comments + s.total.delivered > 0 && (
             <div className="mt-3"><Disclosure title="Show as a table">
               <div className="max-h-72 overflow-auto rounded-md border">
@@ -133,35 +133,6 @@ export default function Overview() {
 }
 
 const Legend = ({ className, children }: { className: string; children: string }) => <li className="flex items-center gap-1.5"><span aria-hidden className={cx("h-0.5 w-3.5 rounded-full", className)} />{children}</li>;
-
-const axis = { tickLine: false, axisLine: false, tick: { fontSize: 12, fill: "var(--fg-2)" } };
-function Chart({ points }: { points: { day: string; comments: number; delivered: number }[] }) {
-  return (
-    <div className="h-60" role="img" aria-label="Line chart of comments and links received per day. The table below has the numbers.">
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={points} margin={{ top: 6, right: 4, bottom: 0, left: -24 }}>
-          <defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--chart-1)" stopOpacity={0.14} /><stop offset="1" stopColor="var(--chart-1)" stopOpacity={0} /></linearGradient></defs>
-          <CartesianGrid vertical={false} stroke="var(--line)" />
-          <XAxis dataKey="day" {...axis} minTickGap={40} tickMargin={8} tickFormatter={(d) => dayLabel(d)} />
-          <YAxis {...axis} allowDecimals={false} domain={[0, (max: number) => Math.max(4, Math.ceil(max / 4) * 4)]} />
-          <Tooltip cursor={{ stroke: "var(--line-strong)" }} content={(p) => <Tip {...p} />} />
-          <Area dataKey="comments" stroke="none" fill="url(#fade)" isAnimationActive={false} tooltipType="none" activeDot={false} />
-          <Line name="Comments" dataKey="comments" stroke="var(--chart-1)" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line name="Links received" dataKey="delivered" stroke="var(--chart-2)" strokeWidth={2} dot={false} isAnimationActive={false} />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-function Tip({ active, payload, label }: Pick<TooltipContentProps, "active" | "payload" | "label">) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="rounded-md bg-raised px-3 py-2 text-sm shadow-2">
-      <p className="text-fg-2">{dayLabel(String(label), { weekday: "short", day: "numeric", month: "short" })}</p>
-      {payload.filter((p) => p.name !== "comments").map((p) => <p key={String(p.name)} className="mt-1 flex items-center gap-2"><span aria-hidden className="h-0.5 w-3 rounded-full" style={{ background: p.color }} /><span className="flex-1 pe-4">{String(p.name)}</span><span className="font-medium tabular-nums">{num(Number(p.value))}</span></p>)}
-    </div>
-  );
-}
 
 function Setup({ connected, created, on }: { connected: boolean; created: boolean; on: boolean }) {
   const { go } = useStore();

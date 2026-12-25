@@ -26,10 +26,10 @@ export const Status = ({ tone, children }: { tone: keyof typeof DOT; children: R
 );
 
 export function Avatar({ src, name, size = "md" }: { src?: string | null; name: string; size?: "sm" | "md" | "lg" }) {
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState<string | null>(null); // the address that failed; a newer one may work
   return (
     <span aria-hidden className={cx("grid shrink-0 place-items-center overflow-hidden rounded-full bg-accent-soft font-medium text-accent-fg", { sm: "size-6 text-xs", md: "size-9 text-base", lg: "size-11 text-lg" }[size])}>
-      {src && !broken ? <img src={src} alt="" referrerPolicy="no-referrer" className="size-full object-cover" onError={() => setBroken(true)} /> : (name[0] ?? "?").toUpperCase()}
+      {src && broken !== src ? <img src={src} alt="" referrerPolicy="no-referrer" className="size-full object-cover" onError={() => setBroken(src)} /> : (name[0] ?? "?").toUpperCase()}
     </span>
   );
 }

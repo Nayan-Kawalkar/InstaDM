@@ -1,6 +1,7 @@
 // The app's state: the selected account, its data and its reels.
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorText } from "./api";
+import { api, errorText, warm } from "./api";
+import { recall, remember } from "./cache";
 import type { Automation, Data, Media } from "./types";
 import { Button, Modal, toast } from "./ui";
 
@@ -38,20 +39,27 @@ export function useStore() {
   return s;
 }
 
-const viewFromHash = (): View => (location.hash === "#reels" ? "instagram" : VIEWS.find((v) => v === location.hash.slice(1)) ?? "overview"); // "reels" is its old name
+export const viewFromHash = (): View => (location.hash === "#reels" ? "instagram" : VIEWS.find((v) => v === location.hash.slice(1)) ?? "overview"); // "reels" is its old name
 const SAVED_ACCOUNT = "instadm_account";
 const NO_MEDIA: MediaState = { items: [], insights: true, after: null, status: "loading", error: "" };
 
+const seenData = (id: string | null) => (id ? recall<Data>("data:" + id) : null);
+const seenMedia = (id: string | null): MediaState => (id && recall<MediaState>("media:" + id)) || NO_MEDIA;
+const scheduleOf = (id: string) => `/api/schedule?account=${encodeURIComponent(id)}`;
+
 export function StoreProvider({ children, fallback, onLogout }: { children: ReactNode; fallback: (error: string, retry: () => void) => ReactNode; onLogout: () => void }) {
-  const [data, setData] = useState<Data | null>(null);
+  // Starts with what was here last time, if anything, and refreshes it.
+  const [data, setData] = useState(() => seenData(localStorage.getItem(SAVED_ACCOUNT)));
   const [error, setError] = useState("");
   const [view, setView] = useState(viewFromHash);
-  const [media, setMedia] = useState(NO_MEDIA);
+  const [media, setMedia] = useState(() => seenMedia(localStorage.getItem(SAVED_ACCOUNT)));
   const [draft, setDraft] = useState<Draft | null>(null);
   const [composing, setComposing] = useState(false);
   const [question, setQuestion] = useState<(Confirm & { answer: (yes: boolean) => void }) | null>(null);
   // The account being shown. Answers for any other account are out of date and dropped.
   const current = useRef<string | null>(localStorage.getItem(SAVED_ACCOUNT));
+
+  const changes = useRef(0); // finished ones, so a refresh from before one can't undo it
 
   const loadMedia = useCallback(async (more = false) => {
     const id = current.current;
@@ -59,21 +67,25 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
     let after: string | null = null;
     setMedia((m) => {
       if (more) after = m.after;
-      return more ? { ...m, status: "loading" } : NO_MEDIA;
+      return more ? { ...m, status: "loading" } : seenMedia(id);
     });
     await Promise.resolve(); // let the update above run, so `after` is set
     try {
       const page = await api<{ items: Media[]; insights: boolean; after: string | null }>(`/api/media?account=${encodeURIComponent(id)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
-      if (current.current === id) setMedia((m) => ({ items: more ? [...m.items, ...page.items] : page.items, insights: page.insights, after: page.after, status: "ready", error: "" }));
+      if (current.current !== id) return;
+      const first: MediaState = { items: page.items, insights: page.insights, after: page.after, status: "ready", error: "" };
+      setMedia((m) => (more ? { ...first, items: [...m.items, ...page.items] } : first));
+      if (!more) remember("media:" + id, first);
     } catch (e) {
       if (current.current === id) setMedia((m) => ({ ...m, status: "error", error: errorText(e) }));
     }
   }, []);
 
-  const load = useCallback(async () => {
-    const asked = current.current;
+  const load = useCallback(async (): Promise<void> => {
+    const asked = current.current, before = changes.current;
     const next = await api<Data>("/api/data" + (asked ? `?account=${encodeURIComponent(asked)}` : ""));
     if (current.current !== asked) return;
+    if (changes.current !== before) return load();
     current.current = next.accountId;
     if (next.accountId) localStorage.setItem(SAVED_ACCOUNT, next.accountId);
     setData(next);
@@ -81,10 +93,16 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
 
   const start = useCallback(async () => {
     setError("");
+    const known = current.current;
+    if (known) {
+      void loadMedia();
+      if (["overview", "schedule"].includes(viewFromHash())) warm(scheduleOf(known));
+    }
     try {
       await load();
-      void loadMedia();
+      if (current.current !== known) void loadMedia(); // the first visit, or that brand is gone
     } catch (e) {
+      if (known && seenData(known)) toast.error("Couldn't refresh", { description: errorText(e) });
       setError(errorText(e));
     }
   }, [load, loadMedia]);
@@ -99,6 +117,8 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
     return () => removeEventListener("hashchange", onHash);
   }, [start]);
 
+  useEffect(() => { if (data?.accountId) remember("data:" + data.accountId, data); }, [data]);
+
   const store = useMemo<Store | null>(() => {
     if (!data) return null;
     return {
@@ -106,8 +126,10 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
       go: (v) => { location.hash = v; },
       switchAccount: (id) => {
         current.current = id;
-        setData(null);
-        setMedia(NO_MEDIA);
+        if (id) localStorage.setItem(SAVED_ACCOUNT, id);
+        else localStorage.removeItem(SAVED_ACCOUNT);
+        setData(seenData(id));
+        setMedia(seenMedia(id));
         void start();
       },
       reload: load,
@@ -115,6 +137,7 @@ export function StoreProvider({ children, fallback, onLogout }: { children: Reac
         const id = current.current;
         try {
           const next = await api<Partial<Data>>("/api/data", { body: { account: id, ...body } });
+          changes.current++;
           if (current.current === id) setData((d) => d && { ...d, ...next });
           if (done) toast.success(done);
           return true;

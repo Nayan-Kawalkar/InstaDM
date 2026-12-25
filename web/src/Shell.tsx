@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiHome5Line, RiInstagramLine, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiStackLine, RiSunLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
 import { autosForMedia, blankAutomation, brandLabel, captionShort, handle, scopeSummary } from "./lib";
+import { Overview, Schedule, fetchPage } from "./pages";
 import { useStore, type View } from "./store";
 import type { Account } from "./types";
 import { BrandMark } from "./components/Brand";
@@ -13,8 +14,6 @@ import { Brands } from "./pages/Brands";
 import { Settings } from "./pages/Settings";
 import { Alert, Button, CommandPalette, Kbd, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, Modal, Skeleton, Status, Trigger, cx, nativeRing, useTheme } from "./ui";
 
-const Overview = lazy(() => import("./pages/Overview")); // brings the chart library
-const Schedule = lazy(() => import("./pages/Schedule"));
 const Editor = lazy(() => import("./components/Editor"));
 
 const PAGES: Record<View, { label: string; icon: RemixiconComponentType }> = {
@@ -62,7 +61,7 @@ export default function Shell() {
             {!data.status.storage && (
               <Alert tone="warning" title="Changes won't be saved yet">Connect free storage in Vercel: open your project, then Storage → Upstash (Redis) → Connect, and redeploy.</Alert>
             )}
-            <Suspense fallback={<Skeleton className="h-96" />}><Page /></Suspense>
+            <Suspense fallback={<Skeleton className="h-96" />}><Page key={data.accountId} /></Suspense>
           </div>
         </main>
       </div>
@@ -119,7 +118,7 @@ function NavItem({ id }: { id: View }) {
   const count = id === "automations" ? data.automations.length : id === "accounts" && data.accounts.length > 1 ? data.accounts.length : 0;
   return (
     <li>
-      <a href={"#" + id} aria-current={on ? "page" : undefined} className={cx("flex h-8 items-center gap-2.5 rounded-md px-2.5 transition-colors", nativeRing, on ? "bg-surface font-medium text-fg shadow-1 ring-1 ring-line ring-inset" : "text-fg-2 hover:bg-hover hover:text-fg")}>
+      <a href={"#" + id} onPointerEnter={() => fetchPage(id)} onFocus={() => fetchPage(id)} aria-current={on ? "page" : undefined} className={cx("flex h-8 items-center gap-2.5 rounded-md px-2.5 transition-colors", nativeRing, on ? "bg-surface font-medium text-fg shadow-1 ring-1 ring-line ring-inset" : "text-fg-2 hover:bg-hover hover:text-fg")}>
         <Icon aria-hidden className={cx("size-4", on && "text-accent-fg")} /><span className="flex-1">{label}</span>{count > 0 && <span className="text-xs text-fg-3 tabular-nums">{count}</span>}
       </a>
     </li>
@@ -147,7 +146,7 @@ function PhoneBar() {
   const tab = "flex h-13 flex-1 flex-col items-center justify-center gap-0.5 rounded-md text-xs";
   const Item = ({ id }: { id: View }) => {
     const { label, icon: Icon } = PAGES[id];
-    return <a href={"#" + id} aria-current={view === id ? "page" : undefined} className={cx(tab, nativeRing, view === id ? "font-medium text-accent-fg" : "text-fg-2")}><Icon aria-hidden className="size-5" />{label}</a>;
+    return <a href={"#" + id} onPointerEnter={() => fetchPage(id)} onFocus={() => fetchPage(id)} aria-current={view === id ? "page" : undefined} className={cx(tab, nativeRing, view === id ? "font-medium text-accent-fg" : "text-fg-2")}><Icon aria-hidden className="size-5" />{label}</a>;
   };
   return (
     <>

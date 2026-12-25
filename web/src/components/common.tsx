@@ -26,7 +26,7 @@ export function Cover({ media, className }: { media?: Media; className: string }
   return (
     <span className={cx("relative grid shrink-0 place-items-center overflow-hidden bg-muted text-fg-3", className)}>
       <RiFilmLine aria-hidden className="size-5" />
-      {media?.thumb && <img src={media.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={(e) => { e.currentTarget.hidden = true; }} />}
+      {media?.thumb && <img key={media.thumb} src={media.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={(e) => { e.currentTarget.hidden = true; }} />}
     </span>
   );
 }

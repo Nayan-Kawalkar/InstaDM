@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { recall, remember } from "../cache";
 import { useEffect, useState } from "react";
 import { useStore } from "../store";
 import { Button, Card, CardHeader } from "../ui";
@@ -6,14 +7,22 @@ import { PlatformChip } from "./PlatformChip";
 import { Thumb } from "./Thumb";
 import { bundleFile, bundleName, bundleTime, bundles, platformOf, type Platform, type ScheduleData } from "./types";
 
+const name = (account: string | null) => "schedule:" + account;
+/** The schedule as last seen, to show while it loads. */
+export const lastSchedule = (account: string | null) => (account ? recall<ScheduleData>(name(account)) : null);
+export const keepSchedule = (info: ScheduleData) => remember(name(info.accountId), info);
+
 /** The account's schedule. Null until it's here, or if it can't be loaded; the Schedule page says why. */
 export function useSchedule() {
   const { data: { accountId } } = useStore();
-  const [info, setInfo] = useState<ScheduleData | null>(null);
+  const [info, setInfo] = useState(() => lastSchedule(accountId));
   useEffect(() => {
     let live = true;
-    setInfo(null);
-    if (accountId) api<ScheduleData>(`/api/schedule?account=${encodeURIComponent(accountId)}`).then((d) => live && setInfo(d), () => {});
+    setInfo(lastSchedule(accountId));
+    if (accountId) api<ScheduleData>(`/api/schedule?account=${encodeURIComponent(accountId)}`).then((d) => {
+      keepSchedule(d);
+      if (live) setInfo(d);
+    }, () => {});
     return () => { live = false; };
   }, [accountId]);
   return info;

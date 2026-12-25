@@ -9,13 +9,10 @@ import { getChannel, youtubeReady } from "../lib/youtube.js";
 
 const publicPost = ({ container, children, preparedAt, tries, session, size, ...p }) => p;
 
-const snapshot = async (acct) => ({
-  accountId: acct.id,
-  posts: (await getPosts(acct.id)).map(publicPost),
-  uploads: uploadsReady(),
-  youtube: { ready: youtubeReady(), channel: await getChannel(acct.id) },
-  lastTick: await lastTick(),
-});
+async function snapshot(acct) {
+  const [posts, channel, tick] = await Promise.all([getPosts(acct.id), getChannel(acct.id), lastTick()]);
+  return { accountId: acct.id, posts: posts.map(publicPost), uploads: uploadsReady(), youtube: { ready: youtubeReady(), channel }, lastTick: tick };
+}
 
 export async function GET(request) {
   try {

@@ -7,26 +7,40 @@ import { matchAccount, publicAccount, saveProfile } from "../lib/accounts.js";
 import { getChannel } from "../lib/youtube.js";
 import { copyForAccount } from "../lib/automations.js";
 
+// Followers and the like, asked from Instagram at most once a minute. Errors aren't kept.
+const profiles = new Map();
+async function profileOf(acct) {
+  const known = profiles.get(acct.id);
+  if (known?.token === acct.token && Date.now() - known.at < 60_000) return known.account;
+  const account = await getAccount(acct);
+  // Instagram's picture links expire, so keep the saved profile fresh.
+  if (account.ok) {
+    profiles.set(acct.id, { token: acct.token, at: Date.now(), account });
+    await saveProfile(acct.id, { username: account.username, name: account.name, picture: account.profile_picture_url });
+  }
+  return account;
+}
+
 async function snapshot(who, acct, { withAccount = false } = {}) {
-  const [automations, settings, stats, activity, account, daily] = acct
-    ? await Promise.all([
+  const [accounts, [automations, settings, stats, activity, account, daily]] = await Promise.all([
+    withAccount ? Promise.all(who.accounts.map(async (a) => ({ ...publicAccount(a), youtube: (await getChannel(a.id))?.title ?? null }))) : null,
+    acct ? Promise.all([
         store.getAutomations(acct.id),
         store.getSettings(acct.id),
         store.getStats(acct.id),
         store.getActivity(acct.id, 200),
-        withAccount ? getAccount(acct) : null,
+        withAccount ? profileOf(acct) : null,
         withAccount ? store.getDaily(acct.id) : null,
       ])
-    : [[], store.DEFAULT_SETTINGS, {}, [], { ok: false, error: "No account added yet" }, {}];
-  // Instagram's picture links expire, so keep the saved profile fresh.
-  if (account?.ok) await saveProfile(acct.id, { username: account.username, name: account.name, picture: account.profile_picture_url });
+    : [[], store.DEFAULT_SETTINGS, {}, [], { ok: false, error: "No account added yet" }, {}],
+  ]);
   return {
     accountId: acct?.id ?? null,
     automations,
     settings,
     stats,
     activity,
-    ...(withAccount ? { account, daily, today: store.dayOf(), owner: who.owner, accounts: await Promise.all(who.accounts.map(async (a) => ({ ...publicAccount(a), youtube: (await getChannel(a.id))?.title ?? null }))) } : {}),
+    ...(withAccount ? { account, daily, today: store.dayOf(), owner: who.owner, accounts } : {}),
     status: {
       storage: store.storageConfigured(),
       token: Boolean(acct?.token),

@@ -4,6 +4,7 @@ import { api, errorText } from "../api";
 import { Count, Cover, PageHeader } from "../components/common";
 import { brandLabel } from "../lib";
 import { useStore } from "../store";
+import { keepSchedule, lastSchedule } from "../schedule/ComingUp";
 import { Month } from "../schedule/Month";
 import { Week } from "../schedule/Week";
 import { PostingOrder } from "../schedule/PostingOrder";
@@ -39,7 +40,7 @@ export default function Schedule() {
   const { data, change, reload, confirm, loadMedia, composing, compose } = useStore();
   const account = data.accountId;
   const brand = data.accounts.find((a) => a.id === account);
-  const [info, setInfo] = useState<ScheduleData | null>(null);
+  const [info, setInfo] = useState(() => lastSchedule(account));
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("upcoming");
   const [view, setView] = useState<"week" | "list" | "month">("week");
@@ -48,6 +49,7 @@ export default function Schedule() {
   const [timing, setTiming] = useState(false);
   const [reordering, setReordering] = useState(false);
   const published = useRef<number | null>(null);
+  const changes = useRef(0);
 
   const show = useCallback((next: ScheduleData) => {
     const n = next.posts.filter((p) => p.status === "published").length;
@@ -58,13 +60,16 @@ export default function Schedule() {
     }
     published.current = n;
     setInfo(next);
+    keepSchedule(next);
     setError("");
   }, [reload, loadMedia]);
 
   const load = useCallback(async () => {
     if (!account) return;
+    const before = changes.current;
     try {
-      show(await api<ScheduleData>(`/api/schedule?account=${encodeURIComponent(account)}`));
+      const next = await api<ScheduleData>(`/api/schedule?account=${encodeURIComponent(account)}`);
+      if (changes.current === before) show(next); // a change since then brought newer posts
     } catch (e) {
       setError(errorText(e));
     }
@@ -80,7 +85,9 @@ export default function Schedule() {
 
   async function send(body: { action: string } & Record<string, unknown>, done?: string) {
     try {
-      show(await api<ScheduleData>("/api/schedule", { body: { account, ...body } }));
+      const next = await api<ScheduleData>("/api/schedule", { body: { account, ...body } });
+      changes.current++;
+      show(next);
       if (done) toast.success(done);
       return true;
     } catch (e) {

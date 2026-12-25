@@ -412,6 +412,26 @@ await store.logActivity("888", { type: "opener", ok: true, automationId: "z", t:
 const old = await store.getDaily("888", 30);
 checkQ("older days come from the activity log, within the range", Object.keys(old).length === 1 && Object.values(old)[0].z.comments === 1);
 
+// ---- 14. The real database: commands asked for together share one request, in order ----
+{
+  const was = globalThis.fetch, sent = [], kept = new Map();
+  Object.assign(process.env, { KV_REST_API_URL: "https://db.test/", KV_REST_API_TOKEN: "t" });
+  const run = ([name, key, value]) => (name === "SET" ? (kept.set(key, value), { result: "OK" }) : name === "GET" ? { result: kept.get(key) ?? null } : { error: "ERR unknown command" });
+  globalThis.fetch = async (url, { body }) => {
+    const asked = JSON.parse(body), many = String(url).endsWith("/pipeline");
+    sent.push({ url: String(url), asked });
+    return Response.json(many ? asked.map(run) : run(asked));
+  };
+  const both = await Promise.all([store.setShared("batch", "one"), store.getShared("batch"), store.getShared("nothing")]);
+  checkQ("commands asked for together share one request, in order", sent.length === 1 && sent[0].url === "https://db.test/pipeline" && both[1] === "one" && both[2] === null);
+  checkQ("a command on its own is sent on its own", (await store.getShared("batch")) === "one" && sent[1].url === "https://db.test" && sent[1].asked[0] === "GET");
+  const mixed = await Promise.allSettled([store.getShared("batch"), store.deleteShared("batch")]);
+  checkQ("one refused command doesn't spoil the others", mixed[0].value === "one" && /DEL failed: ERR/.test(mixed[1].reason?.message));
+  globalThis.fetch = was;
+  delete process.env.KV_REST_API_URL;
+  delete process.env.KV_REST_API_TOKEN;
+}
+
 console.log = quiet;
 console.log(failed ? `\n${failed} failed` : "\nAll checks passed");
 process.exit(failed ? 1 : 0);

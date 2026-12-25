@@ -1,39 +1,33 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { Button, EmptyState, Loading as Busy, Skeleton } from "./ui";
 import { RiWifiOffLine } from "@remixicon/react";
-import { api, errorText, sessionEnded } from "./api";
+import { api, sessionEnded } from "./api";
+import { forgetAll, startKeeping } from "./cache";
+import { Shell } from "./pages";
 import { StoreProvider } from "./store";
 import { Login } from "./pages/Login";
 
-const Shell = lazy(() => import("./Shell"));
-
-type Session = { state: "checking" | "out" | "in" } | { state: "error"; error: string };
-
+/**
+ * Starts loading the dashboard at once. If nobody is logged in, the server refuses the
+ * first request and the login page takes over, so there's no separate check to wait for.
+ */
 export default function App() {
-  const [session, setSession] = useState<Session>({ state: "checking" });
+  const [loggedOut, setLoggedOut] = useState(false);
   const [passwordSet, setPasswordSet] = useState(true);
-  const logOut = useCallback(() => setSession({ state: "out" }), []);
-
-  const check = useCallback(async () => {
-    setSession({ state: "checking" });
-    try {
-      const r = await api<{ authed: boolean; passwordConfigured: boolean }>("/api/auth");
-      setPasswordSet(r.passwordConfigured);
-      setSession({ state: r.authed ? "in" : "out" });
-    } catch (e) {
-      setSession({ state: "error", error: errorText(e) });
-    }
+  const logOut = useCallback(() => {
+    forgetAll();
+    setLoggedOut(true);
   }, []);
 
   useEffect(() => {
-    void check();
     sessionEnded.addEventListener("end", logOut);
     return () => sessionEnded.removeEventListener("end", logOut);
-  }, [check, logOut]);
+  }, [logOut]);
+  useEffect(() => {
+    if (loggedOut) api<{ passwordConfigured: boolean }>("/api/auth").then((r) => setPasswordSet(r.passwordConfigured), () => {});
+  }, [loggedOut]);
 
-  if (session.state === "checking") return <Loading />;
-  if (session.state === "error") return <Failed error={session.error} retry={check} />;
-  if (session.state === "out") return <Login passwordSet={passwordSet} onDone={() => setSession({ state: "in" })} />;
+  if (loggedOut) return <Login passwordSet={passwordSet} onDone={() => { startKeeping(); setLoggedOut(false); }} />;
   return (
     <StoreProvider onLogout={logOut} fallback={(error, retry) => (error ? <Failed error={error} retry={retry} /> : <Loading />)}>
       <Suspense fallback={<Loading />}>
