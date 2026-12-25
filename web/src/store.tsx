@@ -5,7 +5,7 @@ import { recall, remember } from "./cache";
 import type { Automation, Data, Media } from "./types";
 import { Button, Modal, toast } from "./ui";
 
-export const VIEWS = ["overview", "automations", "activity", "schedule", "instagram", "youtube", "accounts", "settings"] as const;
+export const VIEWS = ["overview", "automations", "activity", "schedule", "instagram", "youtube", "accounts", "claude", "settings"] as const;
 export type View = (typeof VIEWS)[number];
 
 interface Confirm { title: string; body: string; action: string; danger?: boolean }

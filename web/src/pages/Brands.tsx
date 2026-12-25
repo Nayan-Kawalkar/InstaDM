@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { RiAddLine, RiDeleteBinLine, RiEditLine, RiInstagramLine, RiMore2Fill, RiSparkling2Line, RiStackLine, RiUserLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiAddLine, RiClaudeLine, RiDeleteBinLine, RiEditLine, RiInstagramLine, RiMore2Fill, RiStackLine, RiUserLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
 import { api, errorText } from "../api";
 import { BRAND_COLORS, BrandMark } from "../components/Brand";
 import { PageHeader } from "../components/common";
 import { ConnectInstagram, showInstagramResult } from "../components/ConnectInstagram";
-import { brandLabel, handle, plural, timeAgo } from "../lib";
+import { brandLabel, handle, timeAgo } from "../lib";
 import { useStore } from "../store";
 import { ConnectYouTube, takeSignInResult } from "../schedule/YouTube";
 import type { AccountsData, ManagedAccount } from "../types";
-import { Alert, Badge, Button, Card, CardHeader, CodeBlock, CopyButton, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, Skeleton, Status, cx, toast } from "../ui";
+import { Alert, Button, Card, CodeBlock, CopyButton, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, Skeleton, Status, cx, toast } from "../ui";
 
 type Send = <T>(body: { action: string } & Record<string, unknown>) => Promise<(AccountsData & T) | null>;
-type Dialog = { kind: "brand"; brand?: ManagedAccount } | { kind: "instagram"; brand?: ManagedAccount; id?: string } | { kind: "youtube" | "login" | "claude"; brand: ManagedAccount };
+type Dialog = { kind: "brand"; brand?: ManagedAccount } | { kind: "instagram"; brand?: ManagedAccount; id?: string } | { kind: "youtube" | "login"; brand: ManagedAccount };
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
-const claudeCommand = (key: string, name: string) => `claude mcp add --transport http --scope user ${name} ${location.origin}/api/mcp --header "Authorization: Bearer ${key}"`;
 
 /** Every brand: its Instagram and YouTube, and who can open it. */
 export function Brands() {
@@ -22,7 +21,6 @@ export function Brands() {
   const [info, setInfo] = useState<AccountsData | null>(null);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [key, setKey] = useState("");
   const { owner } = data;
   const close = () => setDialog(null);
 
@@ -54,7 +52,7 @@ export function Brands() {
     }
   };
   async function remove(b: ManagedAccount) {
-    const body = b.fromEnv ? "The token saved here is removed. The brand goes back to the token set in Vercel." : "Its auto-DMs and scheduled posts stop, YouTube is disconnected, and its login and Claude access end. Nothing already posted is touched.";
+    const body = b.fromEnv ? "The token saved here is removed. The brand goes back to the token set in Vercel." : "Its auto-DMs and scheduled posts stop, YouTube is disconnected, and its login ends and Claude can't open it. Nothing already posted is touched.";
     if (!(await confirm({ title: `Remove ${brandLabel(b)}?`, body, action: "Remove", danger: true })) || !(await send({ action: "remove", id: b.id }))) return;
     toast.success("Brand removed");
     switchAccount(b.id === data.accountId ? null : data.accountId);
@@ -69,19 +67,6 @@ export function Brands() {
       toast.error("That didn't work", { description: errorText(e) });
     }
   }
-  async function createKey() {
-    if (info?.claude?.active && !(await confirm({ title: "Make a new key?", body: "The old key stops working straight away.", action: "Make new key" }))) return;
-    const r = await send<{ key: string }>({ action: "createClaudeKey" });
-    if (r) setKey(r.key);
-  }
-  async function revokeKey() {
-    if (!(await confirm({ title: "Turn off this key?", body: "It stops working straight away. Each brand's own Claude access stays as it is.", action: "Turn off", danger: true }))) return;
-    if (await send({ action: "revokeClaudeKey" })) {
-      setKey("");
-      toast.success("Access turned off");
-    }
-  }
-
   const brands = info?.accounts ?? [];
   const shared = (b: ManagedAccount) => b.youtube && brands.find((x) => x.id !== b.id && x.youtube?.id === b.youtube!.id);
 
@@ -89,7 +74,7 @@ export function Brands() {
     <>
       <PageHeader
         title={owner ? "Brands" : "Your brand"}
-        description={owner ? "A brand is one Instagram and one YouTube that post the same videos. Each has its own schedule, auto-DMs and login." : "The Instagram and YouTube you manage with this login."}
+        description={owner ? "One Instagram and one YouTube that post the same videos." : "The Instagram and YouTube you manage with this login."}
         actions={owner && <Button leadingIcon={RiAddLine} onPress={() => setDialog({ kind: "brand" })}>New brand</Button>}
       />
       {error && <Alert tone="danger" title="Couldn't load your brands" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
@@ -102,81 +87,84 @@ export function Brands() {
             </Alert>
           ))}
           {brands.length ? (
-            <ul className={cx("grid grid-cols-1 gap-4", owner ? "lg:grid-cols-2" : "max-w-xl")}>
+            <ul className="flex flex-col gap-4">
               {brands.map((b) => {
                 const name = brandLabel(b), twin = shared(b), here = b.id === data.accountId;
+                const claude = info.claude?.active || b.claude?.active || info.claudeApps.some((c) => !c.brands || c.brands.includes(b.id));
+                const act: Record<string, () => void> = {
+                  edit: () => setDialog({ kind: "brand", brand: b }), instagram: () => setDialog({ kind: "instagram", brand: b }), youtube: () => void disconnectYouTube(b), remove: () => void remove(b),
+                };
                 return (
-                  <Card as="li" key={b.id} className="flex min-w-0 flex-col">
-                    <div className="flex items-center gap-3 p-5">
+                  <Card as="li" key={b.id} className="min-w-0">
+                    <div className="flex items-center gap-3.5 p-4 sm:px-5">
                       <BrandMark brand={{ ...b, youtube: null }} size="lg" />
                       <div className="min-w-0 flex-1">
                         <h2 className="truncate font-display text-lg font-semibold text-fg">{name}</h2>
-                        <p className="truncate text-sm text-fg-2">{b.nextPost ? `${b.scheduled} scheduled, next ${when(b.nextPost)}` : "Nothing scheduled"}</p>
+                        <p className="flex flex-wrap items-center gap-x-3 text-sm text-fg-2">
+                          {here && <Status tone="good">Managing now</Status>}
+                          {b.paused && <Status tone="warn">Auto-DMs paused</Status>}
+                          {!here && !b.paused && (b.instagram && b.youtube ? "Instagram and YouTube" : b.instagram ? "Instagram only" : b.youtube ? "YouTube only" : "Connect its accounts to start")}
+                        </p>
                       </div>
-                      {owner && <MenuTrigger>
+                      <Button size="sm" variant="secondary" aria-label={`Open ${name}`} onPress={() => { go("schedule"); if (!here) switchAccount(b.id); }}>Open</Button>
+                      {(owner || b.instagram || b.youtube) && <MenuTrigger>
                         <Button size="sm" iconOnly variant="tertiary" leadingIcon={RiMore2Fill} aria-label={`More actions for ${name}`} />
-                        <Menu onAction={(k) => (k === "edit" ? setDialog({ kind: "brand", brand: b }) : void remove(b))}>
-                          <MenuItem id="edit" icon={RiEditLine}>Name and colour</MenuItem>
-                          {b.addedAt && <MenuItem id="remove" icon={RiDeleteBinLine} danger>Remove brand</MenuItem>}
+                        <Menu onAction={(k) => act[k as string]?.()}>
+                          {owner && <MenuItem id="edit" icon={RiEditLine}>Name and colour</MenuItem>}
+                          {b.instagram && <MenuItem id="instagram" icon={RiInstagramLine}>Reconnect Instagram</MenuItem>}
+                          {b.youtube && <MenuItem id="youtube" icon={RiYoutubeLine}>Disconnect YouTube</MenuItem>}
+                          {owner && b.addedAt && <MenuItem id="remove" icon={RiDeleteBinLine} danger>Remove brand</MenuItem>}
                         </Menu>
                       </MenuTrigger>}
                     </div>
-                    <ul className="divide-y border-t px-5">
-                      <Line icon={RiInstagramLine} label="Instagram" value={!b.instagram ? "Not connected" : !b.hasToken ? `${handle(b)} needs a new token`.trim() : handle(b) || `Account …${b.id.slice(-4)}`} bad={b.instagram && !b.hasToken}
-                        action={<Button size="xs" variant={b.instagram ? "tertiary" : "secondary"} aria-label={b.instagram ? `Reconnect ${name}'s Instagram` : `Connect Instagram to ${name}`} onPress={() => setDialog({ kind: "instagram", brand: b })}>{b.instagram ? "Reconnect" : "Connect"}</Button>} />
-                      <Line icon={RiYoutubeLine} label="YouTube" value={b.youtube ? b.youtube.title : "Not connected"} note={twin ? `Also used by ${brandLabel(twin)}` : undefined}
-                        action={b.youtube ? <Button size="xs" variant="tertiary" aria-label={`Disconnect YouTube from ${name}`} onPress={() => disconnectYouTube(b)}>Disconnect</Button> : <Button size="xs" variant="secondary" aria-label={`Connect YouTube to ${name}`} onPress={() => setDialog({ kind: "youtube", brand: b })}>Connect</Button>} />
-                      {owner && <Line icon={RiUserLine} label="Own login" value={b.hasLogin ? "On, opens only this brand" : "Off"}
-                        action={<Button size="xs" variant="tertiary" aria-label={`${b.hasLogin ? "Change" : "Create"} ${name}'s login`} onPress={() => setDialog({ kind: "login", brand: b })}>{b.hasLogin ? "Change" : "Create"}</Button>} />}
-                      {owner && <Line icon={RiSparkling2Line} label="Own Claude" value={!b.claude?.active ? "Off" : b.claude.lastUsed ? `On, last used ${timeAgo(b.claude.lastUsed)}` : "On, not used yet"}
-                        action={<Button size="xs" variant="tertiary" aria-label={`${b.claude?.active ? "Change" : "Connect"} ${name}'s Claude`} onPress={() => setDialog({ kind: "claude", brand: b })}>{b.claude?.active ? "Change" : "Connect"}</Button>} />}
+
+                    <ul className="grid gap-3 px-4 sm:grid-cols-2 sm:px-5" aria-label={`${name}'s accounts`}>
+                      <Channel icon={RiInstagramLine} label="Instagram" value={b.instagram ? handle(b) || `Account …${b.id.slice(-4)}` : null} problem={b.instagram && !b.hasToken ? "Login ended" : undefined}
+                        action={(!b.instagram || !b.hasToken) && <Button size="sm" variant="secondary" aria-label={`${b.instagram ? "Reconnect" : "Connect"} ${name}'s Instagram`} onPress={act.instagram}>{b.instagram ? "Reconnect" : "Connect"}</Button>} />
+                      <Channel icon={RiYoutubeLine} label="YouTube" value={b.youtube?.title ?? null} note={twin ? `Also in ${brandLabel(twin)}` : undefined}
+                        action={!b.youtube && <Button size="sm" variant="secondary" aria-label={`Connect ${name}'s YouTube`} onPress={() => setDialog({ kind: "youtube", brand: b })}>Connect</Button>} />
                     </ul>
-                    <div className="mt-auto flex items-center justify-between gap-3 border-t px-5 py-4">
-                      <p className="text-sm text-fg-2">{b.active} of {plural(b.total, "auto-DM")} on{b.paused ? ", paused" : ""}</p>
-                      {here ? <Status tone="good">Managing now</Status> : <Button size="sm" onPress={() => { go("schedule"); switchAccount(b.id); }}>Open brand</Button>}
-                    </div>
+
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 sm:grid-cols-4 sm:px-5">
+                      <Fact label="Next post" value={b.nextPost ? when(b.nextPost) : "None"} />
+                      <Fact label="Scheduled" value={b.scheduled.toLocaleString()} />
+                      <Fact label="Auto-DMs on" value={b.total ? `${b.active} of ${b.total}` : "None yet"} />
+                      <Fact label="Links sent, 30 days" value={b.month.delivered.toLocaleString()} />
+                    </dl>
+
+                    {owner && (
+                      <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t px-2 py-2 sm:px-3">
+                        <Button size="sm" variant="tertiary" leadingIcon={RiUserLine} aria-label={`${b.hasLogin ? "Change" : "Create"} ${name}'s login`} onPress={() => setDialog({ kind: "login", brand: b })}>{b.hasLogin ? "Own login is on" : "Create a login"}</Button>
+                        <Button size="sm" variant="tertiary" leadingIcon={RiClaudeLine} aria-label={claude ? `Claude can open ${name}. Manage` : `Connect Claude to ${name}`} onPress={() => go("claude")}>{claude ? "Claude is connected" : "Connect Claude"}</Button>
+                      </div>
+                    )}
                   </Card>
                 );
               })}
             </ul>
           ) : <EmptyState icon={RiStackLine} title="Create your first brand" description="Name it after its topic, then connect its Instagram and YouTube." actions={owner && <Button onPress={() => setDialog({ kind: "brand" })}>New brand</Button>} />}
-
-          {info.claude && brands.length > 0 && <Card as="section">
-            <CardHeader title="Claude for every brand" description="One key that opens all your brands, for your own Claude. To give a different Claude account just one brand, use “Own Claude” on its card."
-              action={info.claude.active ? <Badge tone="good">On</Badge> : <Badge>Off</Badge>} />
-            <div className="flex flex-col gap-4 px-5 pt-4 pb-5">
-              {key ? <ClaudeSetup command={claudeCommand(key, "instadm")} /> : info.claude.active && <p className="text-sm text-fg-2">{info.claude.lastUsed ? `Last used ${timeAgo(info.claude.lastUsed)}.` : "Not used yet."}</p>}
-              <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" onPress={createKey}>{info.claude.active ? "Make a new key" : "Give Claude Code access"}</Button>
-                {info.claude.active && <Button variant="tertiary" onPress={revokeKey}>Turn off</Button>}
-              </div>
-            </div>
-          </Card>}
         </>
       )}
       {dialog?.kind === "brand" && <BrandDialog brand={dialog.brand} used={brands.map((b) => b.color ?? 0)} send={send} onClose={close} onSaved={() => void reload()} />}
       {dialog?.kind === "youtube" && <ConnectYouTube accountId={dialog.brand.id} name={brandLabel(dialog.brand)} ready={Boolean(info?.youtubeReady)} onClose={close} />}
       {dialog?.kind === "login" && <LoginDialog account={dialog.brand} onClose={close} send={send} />}
-      {dialog?.kind === "claude" && <ClaudeDialog brand={dialog.brand} onClose={close} send={send} />}
       {dialog?.kind === "instagram" && <ConnectInstagram brand={dialog.brand} id={dialog.id ?? ""} ready={Boolean(info?.instagramReady)} onClose={close} />}
     </>
   );
 }
 
-const Line = ({ icon: Icon, label, value, note, bad, action }: { icon: RemixiconComponentType; label: string; value: string; note?: string; bad?: boolean; action: ReactNode }) => (
-  <li className="flex items-center gap-3 py-3">
-    <Icon aria-hidden className="size-5 shrink-0 text-fg-2" />
-    <div className="min-w-0 flex-1"><p className="text-xs text-fg-2">{label}</p><p className={cx("truncate text-base", bad ? "text-bad" : "text-fg")}>{value}</p>{note && <p className="text-xs text-warn">{note}</p>}</div>
+/** One account of a brand. Connected ones just say so; a button shows only when there's something to do. */
+const Channel = ({ icon: Icon, label, value, note, problem, action }: { icon: RemixiconComponentType; label: string; value: string | null; note?: string; problem?: string; action: ReactNode }) => (
+  <li className={cx("flex min-w-0 items-center gap-3 rounded-lg px-3.5 py-3", value ? "bg-sunken ring-1 ring-line ring-inset" : "border border-dashed border-line-strong")}>
+    <Icon aria-hidden className={cx("size-6 shrink-0", value ? "text-fg" : "text-fg-3")} />
+    <div className="min-w-0 flex-1">
+      <p className={cx("truncate font-medium", !value && "text-fg-2")}>{value ?? label}</p>
+      <p className="flex flex-wrap items-center gap-x-2.5 text-sm text-fg-2">{value ? <Status tone={problem ? "bad" : "good"}>{problem ?? "Connected"}</Status> : "Not connected"}{note && <span className="text-warn">{note}</span>}</p>
+    </div>
     {action}
   </li>
 );
-
-const ClaudeSetup = ({ command }: { command: string }) => (
-  <>
-    <CodeBlock title="Run this once in a terminal. It's shown only now." code={command} />
-    <p className="text-sm text-fg-2">Then start a new Claude Code session and ask “list my InstaDM accounts”. Keep the key private: anyone who has it can act as you here.</p>
-  </>
-);
+const Fact = ({ label, value }: { label: string; value: string }) => <div className="min-w-0"><dt className="text-sm text-fg-2">{label}</dt><dd className="mt-0.5 font-medium tabular-nums">{value}</dd></div>;
 
 function BrandDialog({ brand, used, send, onClose, onSaved }: { brand?: ManagedAccount; used: number[]; send: Send; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(brand?.brand ?? "");
@@ -207,38 +195,6 @@ function BrandDialog({ brand, used, send, onClose, onSaved }: { brand?: ManagedA
           </div>
         </fieldset>
       </form>
-    </Modal>
-  );
-}
-
-function ClaudeDialog({ brand, onClose, send }: { brand: ManagedAccount; onClose: () => void; send: Send }) {
-  const [key, setKey] = useState("");
-  const [busy, setBusy] = useState(false);
-  const name = brandLabel(brand), on = Boolean(brand.claude?.active);
-  // Each brand gets its own name in Claude Code, so one computer can hold several.
-  const server = `instadm-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || brand.id.slice(-6)}`;
-  async function create() {
-    setBusy(true);
-    const r = await send<{ key: string }>({ action: "createClaudeKey", id: brand.id });
-    if (r) setKey(r.key);
-    setBusy(false);
-  }
-  async function turnOff() {
-    setBusy(true);
-    if (await send({ action: "revokeClaudeKey", id: brand.id })) {
-      toast.success(`Claude can't open ${name} any more`);
-      onClose();
-    } else setBusy(false);
-  }
-  return (
-    <Modal wide onClose={onClose} title={`Claude for ${name}`} description="A key for one Claude account. It opens this brand and can't see your others."
-      footer={key ? <Button onPress={onClose}>Done</Button> : <>
-        {on && <Button variant="tertiary" className="me-auto" isDisabled={busy} onPress={turnOff}>Turn off</Button>}
-        <Button variant="secondary" onPress={onClose}>Cancel</Button>
-        <Button isPending={busy} onPress={create}>{on ? "Make a new key" : "Create key"}</Button>
-      </>}>
-      {key ? <div className="flex flex-col gap-4"><ClaudeSetup command={claudeCommand(key, server)} /></div>
-        : <p className="text-base text-fg-2">{on ? "This brand already has a key. A new one replaces it, and the old one stops working straight away." : "Run the command it gives you on the computer where that Claude account is signed in. Claude can then manage this brand's schedule, auto-DMs, comments and messages."}</p>}
     </Modal>
   );
 }

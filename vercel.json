@@ -40,6 +40,26 @@
     {
       "source": "/files/:path*",
       "destination": "/api/media?resource=:path*"
+    },
+    {
+      "source": "/connect",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/:path*",
+      "destination": "/api/auth?oauth=resource"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server/:path*",
+      "destination": "/api/auth?oauth=server"
+    },
+    {
+      "source": "/oauth/register",
+      "destination": "/api/auth?oauth=register"
+    },
+    {
+      "source": "/oauth/token",
+      "destination": "/api/auth?oauth=token"
     }
   ],
   "headers": [

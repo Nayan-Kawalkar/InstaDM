@@ -28,7 +28,7 @@ http
   .createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     try {
-      const api = url.pathname.match(/^\/api\/([a-z0-9-]+)$/) ?? (url.pathname.startsWith("/files/") && [, "media"]);
+      const api = url.pathname.match(/^\/api\/([a-z0-9-]+)$/) || (url.pathname.startsWith("/files/") && [, "media"]) || (/^\/(oauth|\.well-known)\//.test(url.pathname) && [, "auth"]);
       if (api) {
         const mod = await import(pathToFileURL(path.join(root, "api", api[1] + ".js")).href);
         const handler = mod[req.method];
@@ -44,7 +44,7 @@ http
         res.writeHead(response.status, headers);
         return res.end(Buffer.from(await response.arrayBuffer()));
       }
-      let file = path.join(root, "dist", url.pathname === "/" ? "index.html" : url.pathname);
+      let file = path.join(root, "dist", ["/", "/connect"].includes(url.pathname) ? "index.html" : url.pathname);
       if (!file.startsWith(path.join(root, "dist")) || !fs.existsSync(file)) return send(res, 404, "Not found");
       res.writeHead(200, { ...HEADERS, "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream" });
       fs.createReadStream(file).pipe(res);

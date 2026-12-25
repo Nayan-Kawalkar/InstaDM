@@ -1,4 +1,4 @@
-// Manage the brands: their Instagram account, login and Claude keys.
+// Manage the brands: their Instagram account, login and Claude connections.
 import { json, unauthorized } from "../lib/auth.js";
 import { access, accountsWithLogin, createLogin, deleteLogin } from "../lib/logins.js";
 import { getAccounts, matchAccount, publicAccount, removeAccount, saveAccount, saveBrand } from "../lib/accounts.js";
@@ -8,6 +8,7 @@ import { disconnect, getChannel, youtubeReady } from "../lib/youtube.js";
 import { connectInstagram, instagramReady, instagramSignIn, instagramUrl, PATH } from "../lib/instagram-login.js";
 import { addressOf, redirectTo } from "../lib/signin.js";
 import { claudeKeyInfo, createClaudeKey, revokeClaudeKey } from "../lib/claude-key.js";
+import { claudeApps, disconnectClaude, forgetBrand } from "../lib/claude-oauth.js";
 
 async function overview({ owner, accounts }) {
   const logins = await accountsWithLogin();
@@ -26,6 +27,7 @@ async function overview({ owner, accounts }) {
     youtubeReady: youtubeReady(),
     instagramReady: instagramReady(),
     claude: owner ? await claudeKeyInfo() : null,
+    claudeApps: owner ? await claudeApps() : [],
   };
 }
 
@@ -101,6 +103,7 @@ export async function POST(request) {
       }
       case "remove":
         await revokeClaudeKey(String(body.id || "none"));
+        await forgetBrand(String(body.id ?? ""));
         await deleteLogin(String(body.id ?? ""));
         if (!who.accounts.find((a) => a.id === body.id)?.fromEnv) await disconnect(String(body.id ?? ""));
         await removeAccount(String(body.id ?? ""));
@@ -120,6 +123,9 @@ export async function POST(request) {
         break;
       case "revokeClaudeKey":
         await revokeClaudeKey(body.id || null);
+        break;
+      case "disconnectClaude":
+        await disconnectClaude(String(body.id ?? ""));
         break;
       default:
         return json({ error: "Unknown action" }, 400);

@@ -20,7 +20,7 @@ insta-comment-bot/
 ├─ lib/instagram.js     ← Instagram Graph API calls
 ├─ web/                 ← the dashboard (React + TypeScript + Tailwind, built into dist/)
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
-├─ api/mcp.js, lib/claude-*.js  ← lets Claude Code manage InstaDM (key-protected)
+├─ api/mcp.js, lib/claude-*.js  ← lets Claude manage InstaDM (login or key)
 ├─ lib/posts.js, api/schedule*.js, api/upload.js, lib/drive.js  ← scheduled posts
 ├─ lib/youtube.js, api/youtube.js  ← connecting YouTube and uploading to it
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
@@ -112,9 +112,17 @@ Set up once:
 
 Limits: 100 uploads a day for the whole project, one video of up to 500 MB per post, and the file must be uploaded here or come from Google Drive. Once a video is on YouTube, change it in YouTube Studio.
 
-## Claude Code
+## Claude
 
-Dashboard → **Brands → Own Claude → Connect** gives one Claude account one brand; it can't see the others. **Claude for every brand** opens them all. Run the command it shows. Claude can then see the schedule, plan, move, post or delete posts, list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on the brands its key opens. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off** revokes the key at once.
+Dashboard → **Claude** connects it in three ways:
+
+- **Claude app** (web, computer, phone): add a custom connector with the address `https://YOUR-SITE/api/mcp`, press Connect, log in, choose brands, press **Allow**. No key.
+- **Claude Code:** `claude mcp add --transport http --scope user instadm https://YOUR-SITE/api/mcp`, then `claude mcp login instadm`. No key.
+- **Other apps** (Cursor, VS Code): make a key for one brand or for all.
+
+Each connection opens only the brands you chose. Disconnect any of them on the same page. A new `DASHBOARD_PASSWORD` also ends every connection made without a key.
+
+Claude can then see the schedule, plan, move, post or delete posts, list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on the brands you chose. It never receives Instagram tokens. What it changes or sends appears in **Activity**.
 
 Claude can also upload a video, or a resource such as a PDF, from the computer it runs on, set the posting times, and read daily results and YouTube numbers. It can make the auto-DM for a post before that post is up; it switches on when the post is published.
 

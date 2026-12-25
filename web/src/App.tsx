@@ -5,6 +5,7 @@ import { api, sessionEnded } from "./api";
 import { forgetAll, startKeeping } from "./cache";
 import { Shell } from "./pages";
 import { StoreProvider } from "./store";
+import { Connect } from "./pages/Connect";
 import { Login } from "./pages/Login";
 
 /**
@@ -28,6 +29,7 @@ export default function App() {
   }, [loggedOut]);
 
   if (loggedOut) return <Login passwordSet={passwordSet} onDone={() => { startKeeping(); setLoggedOut(false); }} />;
+  if (location.pathname === "/connect") return <Connect />;
   return (
     <StoreProvider onLogout={logOut} fallback={(error, retry) => (error ? <Failed error={error} retry={retry} /> : <Loading />)}>
       <Suspense fallback={<Loading />}>

@@ -256,6 +256,56 @@ checkQ("MCP without any key set up -> 401", (await rpc("tools/list", {}, "x")).s
 const { key } = (await accPost({ action: "createClaudeKey" })).body;
 checkQ("MCP wrong key -> 401", (await rpc("tools/list", {}, key + "x")).status === 401 && (await rpc("tools/list")).status === 401);
 checkQ("key is stored only as a hash", !(await store.getShared("claudeKey")).includes(key));
+// Connecting without a key (OAuth), the way Claude does it.
+{
+  const crypto = await import("node:crypto"), home = "https://x", CLAUDE = "https://claude.ai/api/mcp/auth_callback", LOCAL = "http://localhost:3118/callback";
+  const form = (o) => auth.POST(new Request("http://x/oauth/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o) })).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const register = (redirect_uris) => auth.POST(new Request("http://x/api/auth?oauth=register", { method: "POST", body: JSON.stringify({ client_name: "Claude", redirect_uris }) })).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const allow = (request, brands = null, c = cookie) => auth.POST(new Request("http://x/api/auth?oauth=allow", { method: "POST", headers: { cookie: c }, body: JSON.stringify({ request, brands }) })).then(async (r) => ({ status: r.status, body: await r.json() }));
+  const info = (q, c = cookie) => auth.GET(new Request("http://x/api/auth?oauth=request&" + new URLSearchParams(q), { headers: { cookie: c } })).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+  const refused = await mcp.POST(new Request("http://x/api/mcp", { method: "POST", body: "{}" }));
+  const where = refused.headers.get("www-authenticate")?.match(/resource_metadata="(.+)"/)?.[1];
+  const resource = await (await auth.GET(new Request(where))).json(), server = await (await auth.GET(new Request(resource.authorization_servers[0] + "/.well-known/oauth-authorization-server"))).json();
+  checkQ("Claude can find where to sign in", refused.status === 401 && resource.resource === home + "/api/mcp" && server.issuer === home && server.authorization_endpoint === home + "/connect" && server.code_challenge_methods_supported.join() === "S256");
+  const evil = ["https://evil.example/cb", "https://claude.ai.evil.example/api/mcp/auth_callback", "https://claude.ai/api/mcp/auth_callback?x=1", "http://localhost.evil.example/callback", "http://localhost:1@evil.example/callback", "javascript:alert(1)", "http://192.168.1.5/callback"];
+  checkQ("only Claude can register", (await register([CLAUDE])).status === 201 && (await register([LOCAL])).status === 201 && (await Promise.all(evil.map((u) => register([CLAUDE, u])))).every((r) => r.status === 400));
+
+  const client_id = (await register([CLAUDE])).body.client_id, code_verifier = "v".repeat(50), code_challenge = crypto.createHash("sha256").update(code_verifier).digest("base64url");
+  const q = { client_id, redirect_uri: CLAUDE, response_type: "code", code_challenge, code_challenge_method: "S256", state: "s t&1", resource: home + "/api/mcp" };
+  checkQ("the page says who's asking, once logged in", (await info(q, "")).status === 401 && (await info(q)).body.app === "claude" && (await info({ ...q, redirect_uri: LOCAL })).body.app === "code" && (await info(q)).body.brands.length === 2);
+  checkQ("codes are only sent to Claude, and only with PKCE", (await Promise.all(evil.map((redirect_uri) => allow({ ...q, redirect_uri })))).every((r) => r.status === 400 && !r.body.to) && (await allow({ ...q, code_challenge_method: "plain" })).status === 400 && (await allow({ ...q, resource: "https://other.example/api/mcp" })).status === 400);
+  checkQ("nothing without the owner, and only real brands", (await allow(q, null, "")).status === 401 && (await allow(q, ["nope"])).status === 400 && (await allow(q, [])).status === 400);
+
+  const sent = new URL((await allow(q, ["5551"])).body.to), code = sent.searchParams.get("code"), ask = { grant_type: "authorization_code", code, client_id, redirect_uri: CLAUDE, code_verifier };
+  checkQ("Allow goes back to Claude with its state", sent.origin + sent.pathname === CLAUDE && sent.searchParams.get("state") === "s t&1");
+  const wrongs = await Promise.all([{ code_verifier: "w".repeat(50) }, { client_id: "other" }, { redirect_uri: LOCAL }, { code: code.slice(0, -2) + "xx" }, { code: "" }].map((x) => form({ ...ask, ...x })));
+  checkQ("a stolen or changed code is useless", wrongs.every((r) => r.status === 400 && r.body.error === "invalid_grant"));
+  const got = await form(ask), list = async (k) => JSON.parse((await rpc("tools/call", { name: "list_accounts", arguments: {} }, k)).body.result.content[0].text);
+  checkQ("a code works once", got.status === 200 && (await form(ask)).status === 400);
+  checkQ("Claude sees only the chosen brand", (await list(got.body.access_token)).length === 1 && (await list(got.body.access_token))[0].username === "second");
+  checkQ("one kind of token can't pass as another", (await rpc("tools/list", {}, got.body.refresh_token)).status === 401 && (await rpc("tools/list", {}, got.body.refresh_token.replace("instadmr", "instadmc"))).status === 401 && (await form({ grant_type: "refresh_token", refresh_token: got.body.access_token })).status === 400);
+
+  const again = await form({ grant_type: "refresh_token", refresh_token: got.body.refresh_token }), twice = await form({ grant_type: "refresh_token", refresh_token: got.body.refresh_token });
+  checkQ("it renews by itself, also when two windows ask at once", again.status === 200 && twice.status === 200 && (await rpc("tools/list", {}, twice.body.access_token)).status === 200);
+  await form({ grant_type: "refresh_token", refresh_token: again.body.refresh_token });
+  checkQ("an old renewal token stops working", (await form({ grant_type: "refresh_token", refresh_token: got.body.refresh_token })).status === 400);
+  const was = Date.now;
+  Date.now = () => was() + 3601_000;
+  checkQ("access ends after an hour unless renewed", (await rpc("tools/list", {}, again.body.access_token)).status === 401);
+  Date.now = was;
+
+  const all = await form({ ...ask, code: new URL((await allow(q)).body.to).searchParams.get("code") });
+  let page = (await accPost({ action: "saveBrand", id: "5551", name: "second" })).body;
+  checkQ("the page lists connections, with no secrets", page.claudeApps.length === 2 && page.claudeApps.some((a) => a.brands === null) && (await list(all.body.access_token)).length === 2 && !JSON.stringify(page).includes("instadmr") && !(await store.getShared("claudeApps")).includes("instadm"));
+  page = (await accPost({ action: "disconnectClaude", id: page.claudeApps.find((a) => a.brands).id })).body;
+  checkQ("disconnecting ends one at once, and its renewal", page.claudeApps.length === 1 && (await rpc("tools/list", {}, twice.body.access_token)).status === 401 && (await form({ grant_type: "refresh_token", refresh_token: twice.body.refresh_token })).status === 400 && (await rpc("tools/list", {}, all.body.access_token)).status === 200);
+  const pass = process.env.DASHBOARD_PASSWORD;
+  process.env.DASHBOARD_PASSWORD = "changed";
+  checkQ("a new dashboard password ends them all", (await rpc("tools/list", {}, all.body.access_token)).status === 401);
+  process.env.DASHBOARD_PASSWORD = pass;
+  await accPost({ action: "disconnectClaude", id: page.claudeApps[0].id });
+}
 const init = await rpc("initialize", { protocolVersion: "2025-06-18" }, key);
 checkQ("MCP initialize", init.body.result?.serverInfo.name === "instadm" && init.body.result.protocolVersion === "2025-06-18");
 const tool = async (name, args) => {
@@ -379,7 +429,7 @@ checkQ("it controls its own account", own.status === 200 && own.body.settings.pa
 await store.saveSettings("5551", { paused: false });
 own = await asked(accountsApi, "GET", "accounts", secondCookie);
 checkQ("the accounts page shows only itself, and no Claude key", own.body.accounts.length === 1 && own.body.accounts[0].id === "5551" && own.body.claude === null && !own.body.unknown.length);
-const ownerOnly = await Promise.all(["remove", "saveBrand", "createLogin", "deleteLogin", "createClaudeKey", "revokeClaudeKey"].map((action) => asked(accountsApi, "POST", "accounts", secondCookie, { action, id: "999" })));
+const ownerOnly = await Promise.all(["remove", "saveBrand", "createLogin", "deleteLogin", "createClaudeKey", "revokeClaudeKey", "disconnectClaude"].map((action) => asked(accountsApi, "POST", "accounts", secondCookie, { action, id: "999" })));
 checkQ("owner actions are refused", ownerOnly.every((r) => r.status === 403));
 own = await asked(accountsApi, "POST", "accounts", secondCookie, { action: "add", token: "IGAA-second", id: "999" });
 checkQ("it can only update its own token", own.status === 200 && own.body.added.id === "5551");

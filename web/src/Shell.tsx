@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiHome5Line, RiInstagramLine, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiStackLine, RiSunLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiAddLine, RiCalendarScheduleLine, RiClaudeLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiHome5Line, RiInstagramLine, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiStackLine, RiSunLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
 import { autosForMedia, blankAutomation, brandLabel, captionShort, handle, scopeSummary } from "./lib";
 import { Overview, Schedule, fetchPage } from "./pages";
 import { useStore, type View } from "./store";
@@ -10,6 +10,7 @@ import { Automations } from "./pages/Automations";
 import { Instagram } from "./pages/Instagram";
 import { YouTube } from "./pages/YouTube";
 import { Activity } from "./pages/Activity";
+import { Claude } from "./pages/Claude";
 import { Brands } from "./pages/Brands";
 import { Settings } from "./pages/Settings";
 import { Alert, Button, CommandPalette, Kbd, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, Modal, Skeleton, Status, Trigger, cx, nativeRing, useTheme } from "./ui";
@@ -24,11 +25,12 @@ const PAGES: Record<View, { label: string; icon: RemixiconComponentType }> = {
   instagram: { label: "Instagram", icon: RiInstagramLine },
   youtube: { label: "YouTube", icon: RiYoutubeLine },
   accounts: { label: "Brands", icon: RiStackLine },
+  claude: { label: "Claude", icon: RiClaudeLine },
   settings: { label: "Settings", icon: RiSettings3Line },
 };
 const GROUPS: { title?: string; items: View[] }[] = [{ items: ["overview"] }, { title: "Automate", items: ["automations", "activity"] }, { title: "Posts", items: ["schedule", "instagram", "youtube"] }];
-const MORE: View[] = ["instagram", "youtube", "activity", "accounts", "settings"];
-const VIEW = { overview: Overview, automations: Automations, schedule: Schedule, instagram: Instagram, youtube: YouTube, activity: Activity, accounts: Brands, settings: Settings };
+const MORE: View[] = ["instagram", "youtube", "activity", "accounts", "claude", "settings"];
+const VIEW = { overview: Overview, automations: Automations, schedule: Schedule, instagram: Instagram, youtube: YouTube, activity: Activity, accounts: Brands, claude: Claude, settings: Settings };
 
 export default function Shell() {
   const { data, view, draft } = useStore();
@@ -104,7 +106,7 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
             <ul className="flex flex-col gap-px">{g.items.map((id) => <NavItem key={id} id={id} />)}</ul>
           </div>
         ))}
-        <ul className="mt-auto flex flex-col gap-px"><NavItem id="accounts" /><NavItem id="settings" /></ul>
+        <ul className="mt-auto flex flex-col gap-px"><NavItem id="accounts" />{data.owner && <NavItem id="claude" />}<NavItem id="settings" /></ul>
       </nav>
       <div className="flex items-center justify-between border-t pt-3 ps-2.5"><BotState /><ThemeButton /></div>
     </aside>
@@ -159,7 +161,7 @@ function PhoneBar() {
       {more && (
         <Modal title="More" onClose={() => setMore(false)}>
           <ul className="flex flex-col pb-4">
-            {MORE.map((id) => {
+            {MORE.filter((id) => id !== "claude" || data.owner).map((id) => {
               const { label, icon: Icon } = PAGES[id];
               return <li key={id}><Trigger onPress={() => { setMore(false); go(id); }} className="flex h-12 w-full items-center gap-3 rounded-md px-2 text-lg data-hovered:bg-hover"><Icon aria-hidden className="size-5 text-fg-2" />{label}</Trigger></li>;
             })}
@@ -200,7 +202,7 @@ function Search({ onClose }: { onClose: () => void }) {
   const has = Boolean(data.accountId);
   return (
     <CommandPalette label="Search InstaDM" placeholder="Search pages, auto-DMs, reels" onClose={onClose} groups={[
-      { title: "Go to", items: Object.entries(PAGES).map(([id, p]) => ({ id, label: p.label, icon: p.icon, run: () => go(id as View) })) },
+      { title: "Go to", items: Object.entries(PAGES).filter(([id]) => id !== "claude" || data.owner).map(([id, p]) => ({ id, label: p.label, icon: p.icon, run: () => go(id as View) })) },
       { title: "Actions", items: [
         ...(has ? [{ id: "new-auto", label: "New auto-DM", icon: RiAddLine, words: "create add", run: () => edit(blankAutomation()) }, { id: "new-post", label: "Schedule a post", icon: RiCalendarScheduleLine, words: "create add youtube reel", run: () => compose(true) }] : []),
         { id: "theme", label: resolved === "dark" ? "Use light mode" : "Use dark mode", icon: resolved === "dark" ? RiSunLine : RiMoonLine, words: "theme", run: () => setTheme(resolved === "dark" ? "light" : "dark") },

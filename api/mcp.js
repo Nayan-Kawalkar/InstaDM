@@ -1,9 +1,10 @@
-// MCP server (Streamable HTTP, stateless) so Claude Code can manage InstaDM.
-// Create the key in the dashboard → Brands → Claude Code.
+// MCP server (Streamable HTTP, stateless) so Claude can manage InstaDM.
+// It signs in with /connect, or with a key from the dashboard → Claude.
 import { json } from "../lib/auth.js";
 import { checkClaudeKey } from "../lib/claude-key.js";
 import { getAccounts } from "../lib/accounts.js";
 import { addressOf } from "../lib/signin.js";
+import { wwwAuthenticate } from "../lib/claude-oauth.js";
 import { INSTRUCTIONS, runTool, TOOLS } from "../lib/claude-tools.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -12,8 +13,8 @@ export async function POST(request) {
   let accounts; // the brands this key opens; tools can't see any other
   try {
     const key = await checkClaudeKey(request);
-    if (key) accounts = (await getAccounts()).filter((a) => !key.brandId || a.id === key.brandId);
-    if (!key || (key.brandId && !accounts.length)) return json({ error: "Missing or wrong key. Create one in the InstaDM dashboard → Brands." }, 401);
+    if (key) accounts = (await getAccounts()).filter((a) => !key.brands || key.brands.includes(a.id));
+    if (!key || (key.brands && !accounts.length)) return json({ error: "Not connected. Open the InstaDM dashboard → Claude." }, 401, { "WWW-Authenticate": wwwAuthenticate(new URL(request.url)) });
   } catch (e) {
     return json({ error: e.message }, 500);
   }

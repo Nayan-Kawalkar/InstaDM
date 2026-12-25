@@ -8,8 +8,10 @@ import { ThemeProvider, Toaster } from "./ui";
 import "./index.css";
 
 // Side by side with the data, rather than one after the other.
-fetchPage("shell");
-fetchPage(viewFromHash());
+if (location.pathname !== "/connect") {
+  fetchPage("shell");
+  fetchPage(viewFromHash());
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
