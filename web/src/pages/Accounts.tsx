@@ -206,7 +206,7 @@ function AccountDialog({ id: startId, onClose }: { id: string; onClose: () => vo
             <ol className="flex list-decimal flex-col gap-2 ps-5 text-body-md text-fg-secondary">
               <li>Make sure the account is Professional (Creator or Business).</li>
               <li>In your Meta app, open App roles and add it as an Instagram Tester. Its owner accepts in Instagram under Settings → Website permissions.</li>
-              <li>On the Instagram API setup page, choose Add account, log in as that account and allow everything.</li>
+              <li>On the Instagram API setup page, choose Add account, log in as that account and allow everything, including publishing content (needed for scheduled posts).</li>
               <li>Choose Generate token, then paste the token and the number here.</li>
             </ol>
           </Disclosure>

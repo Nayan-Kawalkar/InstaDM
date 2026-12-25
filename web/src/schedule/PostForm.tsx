@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from "react";
+import { fromDate, getLocalTimeZone, now as nowIn } from "@internationalized/date";
+import { Alert, Button, Checkbox, DateTimePicker, Dialog, Disclosure, Drawer, Input, ProgressBar, Select, SelectItem, Textarea } from "@windesign-ds/react";
+import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiDeleteBinLine, RiUploadCloud2Line } from "@remixicon/react";
+import { errorText } from "../api";
+import { Segmented } from "../components/common";
+import { useStore } from "../store";
+import { Thumb } from "./Thumb";
+import { FileProblem, uploadFile } from "./upload";
+import { timeOf, typeName, type PostDraft, type PostFile } from "./types";
+
+const MAX_FILES = 10;
+const ZONE = getLocalTimeZone();
+const zoneName = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? ZONE;
+
+// The next few times worth offering, skipping any that have passed.
+function quickTimes() {
+  const at = (days: number, h: number, m: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    d.setHours(h, m, 0, 0);
+    return d;
+  };
+  return [["Today", at(0, 19, 30)], ["Tomorrow", at(1, 9, 0)], ["Tomorrow", at(1, 19, 30)]]
+    .filter(([, d]) => (d as Date).getTime() > Date.now() + 5 * 60_000)
+    .map(([day, d]) => ({ label: `${day}, ${timeOf((d as Date).toISOString())}`, iso: (d as Date).toISOString() }));
+}
+
+function problems(d: PostDraft) {
+  const e: string[] = [];
+  if (!d.files.length) e.push("Add a photo or video.");
+  if (d.kind === "story" && d.files.length > 1) e.push("A story can have one photo or video. Remove the others.");
+  if (!d.at) e.push("Choose a date and time.");
+  else if (Date.parse(d.at) < Date.now() - 60_000) e.push("That time has already passed. Choose a later one.");
+  if ((d.caption.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > 30) e.push("Instagram allows up to 30 hashtags.");
+  return e;
+}
+
+interface Props {
+  start: PostDraft;
+  wasScheduled: boolean;
+  uploads: boolean;
+  save: (d: PostDraft, asDraft: boolean) => Promise<boolean>;
+  remove: () => Promise<boolean>;
+  discardFiles: (urls: string[]) => void;
+  onClose: () => void;
+}
+
+export function PostForm({ start, wasScheduled, uploads, save, remove, discardFiles, onClose }: Props) {
+  const { data, confirm } = useStore();
+  const [d, setD] = useState(start);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState<"" | "draft" | "schedule">("");
+  const [uploading, setUploading] = useState<{ name: string; percent: number } | null>(null);
+  const [over, setOver] = useState(false);
+  const [link, setLink] = useState({ url: "", type: "video" as PostFile["type"] });
+  const picker = useRef<HTMLInputElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const abort = useRef(new AbortController());
+  const uploaded = useRef<string[]>([]); // by this form, so they can be cleaned up
+  const set = (patch: Partial<PostDraft>) => setD((x) => ({ ...x, ...patch }));
+  const isVideo = d.files.length === 1 && d.files[0].type === "video";
+  const dirty = Boolean(uploading) || JSON.stringify(d) !== JSON.stringify(start);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const show = (list: string[]) => {
+    setErrors(list);
+    if (list.length) requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start" }));
+  };
+
+  async function add(list: FileList | File[]) {
+    if (uploading) return;
+    const files = [...list].slice(0, (d.kind === "story" ? 1 : MAX_FILES) - d.files.length);
+    const failed: string[] = [];
+    if (files.length < list.length) failed.push(d.kind === "story" ? "A story can have one photo or video." : `A post can have up to ${MAX_FILES} photos and videos.`);
+    for (const f of files) {
+      if (abort.current.signal.aborted) return;
+      setUploading({ name: f.name, percent: 0 });
+      let going = true; // the last progress report can arrive after the upload is done
+      try {
+        const done = await uploadFile(f, data.accountId!, d.kind === "story", (percent) => going && setUploading({ name: f.name, percent }), abort.current.signal);
+        uploaded.current.push(done.url);
+        if (abort.current.signal.aborted) return discardFiles([done.url]);
+        setD((x) => ({ ...x, files: [...x.files, done] }));
+      } catch (e) {
+        if (abort.current.signal.aborted) return;
+        failed.push(e instanceof FileProblem ? e.message : `${f.name} didn't upload: ${errorText(e)}`);
+      } finally {
+        going = false;
+      }
+    }
+    setUploading(null);
+    show(failed);
+  }
+
+  function addLink() {
+    const url = link.url.trim();
+    if (!/^https:\/\/[^\s.]+\.[^\s]+$/i.test(url)) return show(["The link must start with https://"]);
+    set({ files: [...d.files, { url, type: link.type }] });
+    setLink({ ...link, url: "" });
+    show([]);
+  }
+
+  const move = (i: number, by: number) => {
+    const files = [...d.files];
+    [files[i], files[i + by]] = [files[i + by], files[i]];
+    set({ files });
+  };
+  const cleanUp = (keep: PostFile[]) => {
+    const extra = uploaded.current.filter((u) => !keep.some((f) => f.url === u));
+    if (extra.length) discardFiles(extra);
+  };
+
+  async function close() {
+    if (busy) return;
+    if (dirty && !(await confirm({ title: "Discard changes?", body: "Your edits to this post haven't been saved.", action: "Discard", danger: true }))) return;
+    abort.current.abort();
+    cleanUp(start.files);
+    onClose();
+  }
+  async function submit(asDraft: boolean) {
+    const list = asDraft ? [] : problems(d);
+    show(list);
+    if (list.length) return;
+    if (asDraft && wasScheduled && !(await confirm({ title: "Turn this into a draft?", body: "It won't be posted until you schedule it again.", action: "Make it a draft" }))) return;
+    setBusy(asDraft ? "draft" : "schedule");
+    if (await save(d, asDraft)) {
+      cleanUp(d.files);
+      onClose();
+    } else setBusy("");
+  }
+
+  const autos = data.automations.filter((a) => a.scope === "media");
+  const full = d.files.length >= (d.kind === "story" ? 1 : MAX_FILES);
+
+  return (
+    <Drawer isOpen onOpenChange={(open) => !open && void close()} className="max-w-4xl">
+      <Dialog
+        title={d.id ? "Edit post" : "Schedule a post"}
+        bodyClassName="bg-canvas"
+        footer={
+          <>
+            {d.id && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} className="me-auto" isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
+            <Button variant="secondary" isDisabled={Boolean(uploading) || busy === "schedule"} isPending={busy === "draft"} onPress={() => submit(true)}>Save draft</Button>
+            <Button isDisabled={Boolean(uploading) || busy === "draft"} isPending={busy === "schedule"} onPress={() => submit(false)}>Schedule</Button>
+          </>
+        }
+      >
+        <div ref={top} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div className="flex min-w-0 flex-col gap-6">
+            {errors.length > 0 && <Alert tone="danger" title="Please check this" announce="assertive"><ul className="list-disc ps-4">{errors.map((e) => <li key={e}>{e}</li>)}</ul></Alert>}
+            <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />
+
+            <section aria-label="Photos and videos" className="flex flex-col gap-3">
+              {d.files.length > 0 && (
+                <ul className="flex flex-wrap gap-3">
+                  {d.files.map((f, i) => (
+                    <li key={f.url + i} className="flex w-24 flex-col gap-1">
+                      <Thumb file={f} className="aspect-4/5 w-full rounded-control-md" />
+                      <span className="flex justify-between">
+                        <span className="flex">
+                          {d.files.length > 1 && <Button size="xs" iconOnly variant="tertiary" leadingIcon={RiArrowLeftSLine} aria-label={`Move file ${i + 1} earlier`} isDisabled={i === 0} onPress={() => move(i, -1)} />}
+                          {d.files.length > 1 && <Button size="xs" iconOnly variant="tertiary" leadingIcon={RiArrowRightSLine} aria-label={`Move file ${i + 1} later`} isDisabled={i === d.files.length - 1} onPress={() => move(i, 1)} />}
+                        </span>
+                        <Button size="xs" iconOnly variant="tertiary" leadingIcon={RiCloseLine} aria-label={`Remove file ${i + 1}`} onPress={() => set({ files: d.files.filter((_, k) => k !== i) })} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {uploading ? (
+                <div className="rounded-surface border border-line bg-surface p-4"><ProgressBar label={`Uploading ${uploading.name}`} value={uploading.percent} /></div>
+              ) : uploads && !full && (
+                <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void add(e.dataTransfer.files); }}
+                  className={`flex flex-col items-center gap-3 rounded-surface border border-dashed p-6 text-center ${over ? "border-accent-600 bg-surface-hover" : "border-line-control bg-surface"}`}>
+                  <RiUploadCloud2Line aria-hidden className="size-6 text-icon-secondary" />
+                  <p className="text-body-sm text-fg-secondary">{d.kind === "story" ? "One photo, or a video up to 60 seconds." : "Photos, or a video up to 15 minutes and 300 MB. One video becomes a reel; several files become a carousel."}</p>
+                  <Button size="sm" variant="secondary" onPress={() => picker.current?.click()}>{d.files.length ? "Add more" : "Choose files"}</Button>
+                  <input ref={picker} type="file" hidden multiple={d.kind === "post"} accept="image/*,video/mp4,video/quicktime,.mov,.mp4" onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ""; }} />
+                </div>
+              )}
+              {!full && !uploading && (
+                <Disclosure title="Use a link instead" className="border-b-0" defaultExpanded={!uploads}>
+                  <div className="flex flex-col gap-3">
+                    <Segmented label="Link type" value={link.type} onChange={(type) => setLink({ ...link, type })} options={[{ id: "video", label: "Video" }, { id: "image", label: "Photo (JPG)" }]} />
+                    <div className="flex items-end gap-2">
+                      <Input label="Direct link to the file" type="url" placeholder="https://…/video.mp4" className="min-w-0 flex-1" value={link.url} onChange={(url) => setLink({ ...link, url })} />
+                      <Button variant="secondary" isDisabled={!link.url.trim()} onPress={addLink}>Add</Button>
+                    </div>
+                    <p className="text-body-sm text-fg-secondary">It must open the file itself, for anyone, until it's posted. Google Drive share links don't work.</p>
+                  </div>
+                </Disclosure>
+              )}
+            </section>
+
+            {d.kind === "post" && <Textarea label="Caption" autoResize rows={5} maxLength={2200} showCount placeholder="Write a caption, with #hashtags and @mentions" value={d.caption} onChange={(caption) => set({ caption })} />}
+
+            <section aria-label="When" className="flex flex-col gap-3">
+              <DateTimePicker label={`Post at (${zoneName})`} hideTimeZone value={d.at ? fromDate(new Date(d.at), ZONE) : null} minValue={nowIn(ZONE)} onChange={(v) => set({ at: v ? v.toDate().toISOString() : null })} />
+              <div className="flex flex-wrap gap-2">{quickTimes().map((t) => <Button key={t.iso} size="xs" variant="secondary" onPress={() => set({ at: t.iso })}>{t.label}</Button>)}</div>
+            </section>
+
+            {d.kind === "post" && (
+              <section aria-label="Options" className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <span id="post-auto" className="text-body-sm-strong text-fg">Auto-DM for this post</span>
+                <Select aria-labelledby="post-auto" value={d.automationId ?? "none"} onChange={(k) => set({ automationId: !k || k === "none" ? null : String(k) })}>
+                  {[<SelectItem key="none" id="none">None</SelectItem>, ...autos.map((a) => <SelectItem key={a.id} id={a.id!}>{a.name}</SelectItem>)]}
+                </Select>
+                </div>
+                {d.automationId && <p className="-mt-2 text-body-sm text-fg-secondary">When the post goes out, this auto-DM starts working on it and is switched on.</p>}
+                {isVideo && <Checkbox isSelected={d.shareToFeed} onChange={(shareToFeed) => set({ shareToFeed })}>Also show the reel in my feed</Checkbox>}
+              </section>
+            )}
+          </div>
+          <PostPreview d={d} />
+        </div>
+      </Dialog>
+    </Drawer>
+  );
+}
+
+function PostPreview({ d }: { d: PostDraft }) {
+  const { data } = useStore();
+  return (
+    <aside aria-label="Preview" className="overflow-hidden rounded-panel border border-line bg-surface shadow-raised lg:sticky lg:top-0">
+      <div className="flex items-center justify-between px-4 py-3">
+        <span className="truncate text-body-md-strong text-fg">{data.account.ok ? "@" + data.account.username : "Your account"}</span>
+        <span className="text-caption text-fg-secondary">{typeName(d)}</span>
+      </div>
+      <Thumb file={d.files[0]} controls className={`w-full ${d.kind === "story" || (d.files.length === 1 && d.files[0].type === "video") ? "aspect-9/16" : "aspect-4/5"}`} />
+      {d.files.length > 1 && <p className="px-4 pt-3 text-caption text-fg-secondary">1 of {d.files.length}</p>}
+      {d.kind === "post" && <p className="line-clamp-6 px-4 py-3 text-body-sm whitespace-pre-wrap text-fg wrap-anywhere">{d.caption || <span className="text-fg-secondary">Your caption shows here</span>}</p>}
+    </aside>
+  );
+}

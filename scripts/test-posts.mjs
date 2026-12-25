@@ -1,0 +1,184 @@
+// Offline test of scheduled posts, with Instagram and the storage mocked: `npm test`
+process.env.VERIFY_TOKEN = "v"; process.env.APP_SECRET = "s"; process.env.DASHBOARD_PASSWORD = "hunter2";
+process.env.IG_USER_ID = "999"; process.env.IG_ACCESS_TOKEN = "IGAA-one";
+delete process.env.KV_REST_API_URL; delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.VERCEL;
+
+// ---- a pretend clock, so waiting takes no time ----
+let clock = Date.parse("2030-01-01T10:00:00Z");
+const RealDate = Date;
+globalThis.Date = class extends RealDate {
+  constructor(...a) { super(...(a.length ? a : [clock])); }
+  static now() { return clock; }
+};
+let timers = [];
+const realTimeout = globalThis.setTimeout;
+globalThis.setTimeout = (fn, ms = 0) => { timers.push({ at: clock + ms, fn }); realTimeout(run, 0); return { unref() {} }; };
+let limit = Infinity; // timers after this moment don't run by themselves
+const run = () => {
+  const due = timers.filter((t) => t.at <= limit).sort((a, b) => a.at - b.at)[0];
+  if (!due) return;
+  timers = timers.filter((t) => t !== due);
+  clock = Math.max(clock, due.at);
+  due.fn();
+};
+const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => realTimeout(r, 0)); };
+const advanceTo = async (t) => { limit = t; for (let i = 0; i < 40 && timers.some((x) => x.at <= t); i++) { run(); await settle(); } clock = Math.max(clock, t); };
+const MIN = 60_000;
+
+// ---- a pretend Instagram ----
+let ig;
+const reset = () => (ig = { containers: new Map(), published: [], calls: [], polls: 0, publish: null, create: null, n: 0 });
+reset();
+globalThis.fetch = async (url, o = {}) => {
+  const u = new URL(url); const id = u.pathname.split("/").pop(); const body = o.body && JSON.parse(o.body);
+  const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s });
+  ig.calls.push({ path: u.pathname, body, token: o.headers.Authorization, at: clock });
+  if (id === "me") return json({ user_id: "5551", username: "second" });
+  if (id === "media") {
+    const no = ig.create?.(body); if (no) return no;
+    const c = "c" + ++ig.n; ig.containers.set(c, { body, polls: ig.polls, status: "IN_PROGRESS" }); return json({ id: c });
+  }
+  if (id === "media_publish") {
+    const c = ig.containers.get(body.creation_id);
+    const no = ig.publish?.(c, body); if (no) return no;
+    c.status = "PUBLISHED"; ig.published.push({ ...c.body, container: body.creation_id, at: clock, token: o.headers.Authorization }); return json({ id: "m" + ig.published.length });
+  }
+  if (ig.containers.has(id)) {
+    const c = ig.containers.get(id); if (c.status === "IN_PROGRESS" && c.polls-- <= 0) c.status = "FINISHED";
+    return json({ status_code: c.status, status: c.detail });
+  }
+  return json({ permalink: "https://www.instagram.com/p/" + id, username: "u" });
+};
+
+const store = await import("../lib/store.js");
+const posts = await import("../lib/posts.js");
+const { saveAccount, getAccounts } = await import("../lib/accounts.js");
+await saveAccount({ id: "5551", token: "IGAA-two", username: "second" });
+const [one, two] = ["999", "5551"].map((id) => getAccounts().then((l) => l.find((a) => a.id === id)));
+const A = await one, B = await two;
+const say = console.log; console.error = () => {};
+let bad = 0;
+const check = (name, ok) => { if (!ok) bad++; say(`${ok ? "PASS" : "FAIL"}  ${name}`); };
+const video = [{ url: "https://cdn.example.com/v.mp4", type: "video" }], photo = [{ url: "https://cdn.example.com/p.jpg", type: "image" }];
+const inMin = (m) => new Date(clock + m * MIN).toISOString();
+const get = async (id, a = A) => store.getPost(a.id, id);
+
+// ---- checks ----
+const err = (p) => posts.checkPost({ files: photo, at: inMin(10), ...p }).error;
+check("bad posts are refused", err({ files: [] }) && err({ at: inMin(-10) }) && err({ at: "x" }) && err({ files: [{ url: "http://x.com/a.jpg" }] }) && err({ files: [{ url: "https://localhost/a.jpg" }] }) && err({ caption: "x".repeat(2201) }) && err({ caption: "#a ".repeat(31) }) && err({ kind: "story", files: [...photo, ...photo] }) && err({ files: Array(11).fill(photo[0]) }));
+check("a draft may be unfinished", !posts.checkPost({ draft: true }).error && !err({}));
+
+// ---- on time ----
+let r = await posts.savePost(A, { files: video, caption: "Hello", at: inMin(120) });
+const reel = r.post.id;
+await posts.tick(); await advanceTo(clock + MIN);
+check("nothing happens long before the time", !ig.calls.length && (await get(reel)).status === "scheduled");
+const due = Date.parse(r.post.at);
+clock = due - 25 * MIN; await posts.tick(); await settle();
+check("Instagram prepares it early, without publishing", ig.containers.size === 1 && !ig.published.length);
+clock = due - 10 * MIN; await posts.tick(); await settle();
+check("a second check doesn't prepare it twice", ig.containers.size === 1);
+await advanceTo(due + 2 * MIN);
+check("published once, at the exact time, as a reel", ig.published.length === 1 && Math.abs(ig.published[0].at - due) < 2000 && ig.published[0].media_type === "REELS" && ig.published[0].caption === "Hello" && ig.published[0].token === "Bearer IGAA-one");
+let p = await get(reel);
+check("saved as published, with its link", p.status === "published" && p.mediaId === "m1" && p.permalink.includes("/m1") && (await store.getActivity("999"))[0].type === "published");
+await posts.tick(); await posts.processPost({ acctId: "999", id: reel }); await advanceTo(clock + 5 * MIN);
+check("later checks never publish it again", ig.published.length === 1);
+check("a published post can't be changed", (await posts.savePost(A, { id: reel, files: video, at: inMin(5) })).status === 409 && (await posts.publishNow(A, reel)).status === 409);
+
+// ---- soon, many at once, slow files ----
+reset();
+r = await posts.savePost(A, { files: photo, at: inMin(3) });
+await advanceTo(clock + 4 * MIN);
+check("a post due in minutes doesn't wait for the 15-minute check", ig.published.length === 1 && ig.published[0].image_url);
+reset(); ig.polls = 25;
+r = await posts.savePost(A, { files: video, at: inMin(1) });
+await advanceTo(clock + 8 * MIN);
+check("a slow file is waited for", ig.published.length === 1 && (await get(r.post.id)).status === "published");
+reset(); ig.polls = 1e9;
+r = await posts.savePost(A, { files: video, at: inMin(1) });
+await advanceTo(clock + 50 * MIN);
+check("a file that never gets ready fails with a reason", (await get(r.post.id)).status === "failed" && /finish processing/.test((await get(r.post.id)).error));
+reset();
+r = await posts.savePost(A, { files: photo, at: inMin(2) });
+await Promise.all(Array.from({ length: 5 }, () => { clock = Date.parse(r.post.at); return posts.processPost({ acctId: "999", id: r.post.id }); }));
+await advanceTo(clock + 3 * MIN);
+check("five workers at the same moment publish once", ig.published.length === 1);
+
+// ---- types ----
+reset();
+r = await posts.savePost(A, { files: [...photo, ...video], caption: "Two", at: inMin(1) });
+const story = await posts.savePost(A, { kind: "story", files: photo, caption: "ignored", at: inMin(1) });
+await advanceTo(clock + 3 * MIN);
+const car = ig.published.find((x) => x.media_type === "CAROUSEL"), st = ig.published.find((x) => x.media_type === "STORIES");
+check("carousel and story", car?.children.split(",").length === 2 && car.caption === "Two" && st && !st.caption && (await get(story.post.id)).status === "published" && ig.published.length === 2);
+
+// ---- changes ----
+reset();
+r = await posts.savePost(A, { files: photo, caption: "old", at: inMin(20) });
+await posts.tick(); await settle();
+await posts.savePost(A, { ...r.post, caption: "new", at: inMin(60) });
+await advanceTo(clock + 30 * MIN);
+check("moved to later: the old time does nothing", !ig.published.length);
+clock += 20 * MIN; await posts.tick(); await advanceTo(clock + 15 * MIN);
+check("the edited caption is what gets posted", ig.published.length === 1 && ig.published[0].caption === "new");
+reset();
+r = await posts.savePost(A, { files: photo, at: inMin(5) });
+const dr = await posts.savePost(A, { files: photo, at: inMin(5), draft: true });
+await posts.deletePost(A, r.post.id); await advanceTo(clock + 10 * MIN); await posts.tick(); await advanceTo(clock + MIN);
+check("deleted posts and drafts are never posted", !ig.published.length && !(await get(r.post.id)) && (await get(dr.post.id)).status === "draft");
+await posts.publishNow(A, dr.post.id); await advanceTo(clock + MIN);
+check("post now works on a draft", ig.published.length === 1);
+
+// ---- things going wrong ----
+const answer = (error, status) => new Response(JSON.stringify({ error }), { status });
+reset(); let fails = 2;
+ig.publish = () => (fails-- > 0 ? answer({ code: 2, message: "try later" }, 500) : null);
+r = await posts.savePost(A, { files: photo, at: inMin(1) }); await advanceTo(clock + 30 * MIN);
+check("a temporary Instagram error is retried", ig.published.length === 1 && (await get(r.post.id)).status === "published");
+reset(); let lost = true;
+ig.publish = (c) => { if (lost) { lost = false; c.status = "PUBLISHED"; ig.published.push(c.body); throw new TypeError("connection lost"); } };
+r = await posts.savePost(A, { files: photo, at: inMin(1) }); await advanceTo(clock + 30 * MIN);
+check("posted but the answer got lost: not posted twice", ig.published.length === 1 && (await get(r.post.id)).status === "published");
+reset(); ig.publish = () => { throw new TypeError("connection lost"); };
+r = await posts.savePost(A, { files: photo, at: inMin(1) }); await advanceTo(clock + 60 * MIN);
+check("never confirmed: warns before trying again", (await get(r.post.id)).status === "failed" && /Check your profile/.test((await get(r.post.id)).error));
+reset(); ig.create = () => answer({ code: 10, message: "Application does not have permission for this action" }, 403);
+r = await posts.savePost(A, { files: photo, at: inMin(1) }); await advanceTo(clock + 30 * MIN);
+p = await get(r.post.id);
+check("missing permission: fails once, says what to do", p.status === "failed" && /new token/.test(p.error) && ig.calls.length === 1 && (await store.getActivity("999"))[0].ok === false);
+ig.create = null; await posts.publishNow(A, r.post.id); await advanceTo(clock + 2 * MIN);
+check("try again after fixing it", (await get(r.post.id)).status === "published" && !(await get(r.post.id)).error);
+reset(); r = await posts.savePost(A, { files: photo, at: inMin(100) }); clock += 300 * MIN; await posts.tick(); await advanceTo(clock + MIN);
+check("an overdue post still goes out", ig.published.length === 1);
+
+reset(); r = await posts.savePost(A, { files: photo, at: inMin(100) }); clock += 3 * 24 * 60 * MIN; await posts.tick(); await advanceTo(clock + MIN);
+check("a post missed by days is not sent by surprise", !ig.published.length && (await get(r.post.id)).status === "failed");
+
+// ---- auto-DM ----
+reset();
+await store.upsertAutomation("999", { id: "auto1", name: "Kit", enabled: false, scope: "media", mediaIds: ["old"], trigger: { keywords: ["kit"] } });
+await posts.savePost(A, { files: video, automationId: "auto1", at: inMin(1) }); await advanceTo(clock + 2 * MIN);
+const auto = (await store.getAutomations("999")).find((a) => a.id === "auto1");
+check("the chosen auto-DM is added to the new post and switched on", auto.enabled && auto.mediaIds.join() === "old,m1");
+
+// ---- separate accounts ----
+reset();
+const { createLogin } = await import("../lib/logins.js");
+const auth = await import("../api/auth.js"), api = await import("../api/schedule.js"), up = await import("../api/upload.js");
+const cookie = (await auth.POST(new Request("http://x/api/auth", { method: "POST", body: JSON.stringify({ password: await createLogin("5551") }) }))).headers.get("set-cookie").split(";")[0];
+const ask = (body, c = cookie) => api.POST(new Request("http://x/api/schedule", { method: "POST", headers: { cookie: c }, body: JSON.stringify(body) }));
+const mine = (await posts.savePost(A, { files: photo, at: inMin(500) })).post;
+const before = JSON.stringify(await store.getPosts("999"));
+const tries = await Promise.all([ask({ account: "999", action: "delete", id: mine.id }), ask({ account: "999", action: "publishNow", id: mine.id }), ask({ account: "999", action: "save", post: { files: photo, at: inMin(9) } }), api.GET(new Request("http://x/api/schedule?account=999", { headers: { cookie } }))]);
+tries.push(await ask({ account: "5551", action: "publishNow", id: mine.id }), await ask({ account: "5551", action: "save", post: { ...mine } }));
+check("one account's login can't see or touch another's posts", tries.every((t) => t.status === 404) && JSON.stringify(await store.getPosts("999")) === before);
+check("no login, no access", (await ask({ account: "999", action: "delete", id: mine.id }, "")).status === 401 && (await up.POST(new Request("http://x/api/upload", { method: "POST", body: "{}" }))).status === 401);
+r = await (await ask({ account: "5551", action: "save", post: { files: photo, at: inMin(1) } })).json(); await advanceTo(clock + 2 * MIN);
+check("it posts as its own account", ig.published.length === 1 && ig.published[0].token === "Bearer IGAA-two" && r.posts.length === 1 && !("container" in r.posts[0]));
+process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store123_secret";
+const upload = (pathname, acct) => up.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie }, body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname, clientPayload: acct, multipart: false } }) })).then((x) => x.status);
+check("uploads only go to the account's own folder", (await upload("posts/5551/a.mp4", "5551")) === 200 && (await upload("posts/999/a.mp4", "5551")) === 400 && (await upload("posts/999/a.mp4", "999")) === 400 && (await upload("posts/5551/../999/a.mp4", "5551")) === 400);
+
+say(bad ? `\n${bad} failed` : "\nAll scheduling checks passed");
+process.exit(bad ? 1 : 0);

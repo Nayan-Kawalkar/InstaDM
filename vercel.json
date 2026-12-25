@@ -2,6 +2,34 @@
   "framework": null,
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/schedule-tick.js": {
+      "maxDuration": 60,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    },
+    "api/schedule-publish.js": {
+      "maxDuration": 60,
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "publish-post"
+        }
+      ]
+    },
+    "api/schedule.js": {
+      "maxDuration": 60
+    }
+  },
+  "schedules": {
+    "scheduled-posts": {
+      "schedule": "*/15 * * * *",
+      "function": "api/schedule-tick"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
@@ -20,7 +48,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+          "value": "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https://vercel.com/api/blob https://vercel.com/api/blob/; media-src 'self' https: blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         }
       ]
     },

@@ -11,6 +11,7 @@ const FILTERS: Record<string, [string, (e: ActivityEvent) => boolean]> = {
   all: ["Everything", () => true],
   delivered: ["Delivered", (e) => e.type === "delivered" && e.ok !== false],
   follow: ["Asked to follow", (e) => e.type === "follow_prompt" && e.ok !== false],
+  published: ["Posted", (e) => e.type === "published" && e.ok !== false],
   failed: ["Failed", (e) => e.ok === false],
   claude: ["By Claude", (e) => e.type.startsWith("claude_")],
 };

@@ -1,4 +1,4 @@
-import { RiChat1Line, RiDeleteBinLine, RiErrorWarningLine, RiFlashlightLine, RiLink, RiReplyLine, RiSendPlaneLine, RiUserAddLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiCalendarCheckLine, RiChat1Line, RiDeleteBinLine, RiErrorWarningLine, RiFlashlightLine, RiLink, RiReplyLine, RiSendPlaneLine, RiUserAddLine, type RemixiconComponentType } from "@remixicon/react";
 import { timeAgo } from "../lib";
 import type { ActivityEvent } from "../types";
 
@@ -7,6 +7,7 @@ const KINDS: Record<string, [RemixiconComponentType, string, string]> = {
   follow_prompt: [RiUserAddLine, "Asked to follow:", "Couldn't ask to follow:"],
   delivered: [RiLink, "Delivered links to", "Couldn't deliver links to"],
   public_reply: [RiReplyLine, "Replied publicly to", "Couldn't reply publicly to"],
+  published: [RiCalendarCheckLine, "Posted to Instagram", "Couldn't post to Instagram"],
   claude_edit: [RiFlashlightLine, "Claude saved the auto-DM", "Claude couldn't save"],
   claude_delete: [RiDeleteBinLine, "Claude deleted the auto-DM", "Claude couldn't delete"],
   claude_reply: [RiReplyLine, "Claude replied to a comment", "Claude couldn't reply to a comment"],
@@ -28,7 +29,7 @@ export function ActivityFeed({ events, compact = false }: { events: ActivityEven
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-body-md text-fg wrap-anywhere">
-                {failed ? notDone : done} {!e.type.startsWith("claude_") && <strong className="text-body-md-strong">{e.user ? "@" + e.user : "someone"}</strong>}
+                {failed ? notDone : done} {!e.type.startsWith("claude_") && e.type !== "published" && <strong className="text-body-md-strong">{e.user ? "@" + e.user : "someone"}</strong>}
               </p>
               {detail && <p className="text-body-sm text-fg-secondary wrap-anywhere">{detail}</p>}
               {failed && <p className="mt-1 text-body-sm text-status-danger-text wrap-anywhere">{e.error ?? "Unknown error"}</p>}

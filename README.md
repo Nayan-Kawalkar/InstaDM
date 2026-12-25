@@ -21,10 +21,11 @@ insta-comment-bot/
 ├─ web/                 ← the dashboard (React + TypeScript + Tailwind, built into dist/)
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
 ├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
+├─ lib/posts.js, api/schedule*.js, api/upload.js  ← scheduled posts
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
 ├─ lib/store.js         ← Upstash Redis storage (automations, stats, activity)
 ├─ config.js            ← fallback rules used until storage is connected
-└─ scripts/test-local.mjs  ← `npm test` simulates the whole flow offline
+└─ scripts/test-*.mjs   ← `npm test` simulates the whole flow offline
 ```
 
 ---
@@ -69,6 +70,19 @@ The account in `IG_USER_ID` / `IG_ACCESS_TOKEN` is always included. Pasting a ne
 
 **Copy to another account** (in an auto-DM's ⋮ menu) makes a switched-off copy; choose that account's reels, then turn it on.
 
+## Scheduled posts
+
+Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), several files (carousel) or a story, write the caption, choose a time, and it's posted for you. You can link an auto-DM: it's added to the new post and switched on when the post goes out.
+
+Set up once:
+
+1. **File storage:** Vercel → your project → **Storage → Create → Blob**, with **Public** access and the read-write token (`BLOB_READ_WRITE_TOKEN`), then redeploy. Without it you can still schedule files by public link. Files are deleted once they're posted.
+2. **Permission:** each account's token needs content publishing (`instagram_business_content_publish`, or `instagram_content_publish` for Facebook-login tokens). Make a new token with it and update it in **Accounts**.
+
+How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.
+
+Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 10 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Free Vercel Blob holds 1 GB.
+
 ## Claude Code
 
 Dashboard → **Accounts → Give Claude Code access**, then run the command it shows. Claude can then list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on every connected account. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off access** revokes the key at once.
@@ -88,7 +102,7 @@ Then: Settings → Messages and story replies → Message controls → **Connect
 2. Use case: **"Manage messaging & content on Instagram"** → create.
 3. **Use cases → Customize → API setup with Unified login** (older dashboards call it "API setup with Instagram login"). **Not** "API setup with Facebook login".
 4. If it says *"Business portfolio selection is mandatory"* → **+ Business portfolio** → create one (free; your name/handle is fine) → confirm the email Meta sends → select it.
-5. Make sure these permissions are added: `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments`.
+5. Make sure these permissions are added: `instagram_business_basic`, `instagram_business_manage_messages`, `instagram_business_manage_comments`. For scheduled posts, also `instagram_business_content_publish`.
 6. **Generate access tokens → Add account** → log in with Instagram and allow everything → **Generate token**. Copy it (`IG_ACCESS_TOKEN`) and the number next to your username (`IG_USER_ID`).
 7. **App secret** (`APP_SECRET`): look for **Instagram app secret → Show** on the API setup page. If your dashboard has none, use **App settings → Basic → App secret → Show**. Unsure which one signs webhooks? Put both, comma-separated — the bot accepts either.
 

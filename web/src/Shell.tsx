@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Button as Trigger } from "react-aria-components";
 import { Alert, BottomNavigation, Button, Chip, CommandGroup, CommandItem, CommandPalette, Kbd, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, SideNavigation, Skeleton, SkipLink, focusRing, useTheme } from "@windesign-ds/react";
-import { RiAddLine, RiDashboardLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine } from "@remixicon/react";
+import { RiAddLine, RiCalendarScheduleLine, RiDashboardLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine } from "@remixicon/react";
 import { accountLabel, autosForMedia, blankAutomation, captionShort } from "./lib";
 import { useStore, type View } from "./store";
 import { AccountAvatar } from "./components/common";
@@ -13,18 +13,20 @@ import { Accounts } from "./pages/Accounts";
 import { Settings } from "./pages/Settings";
 
 const Overview = lazy(() => import("./pages/Overview")); // brings the chart library
+const Schedule = lazy(() => import("./pages/Schedule"));
 const Editor = lazy(() => import("./components/Editor"));
 
 const PAGES = [
   { id: "overview", label: "Overview", icon: RiDashboardLine },
   { id: "automations", label: "Auto-DMs", icon: RiFlashlightLine },
   { id: "reels", label: "Reels and posts", short: "Reels", icon: RiFilmLine },
+  { id: "schedule", label: "Schedule", icon: RiCalendarScheduleLine },
   { id: "activity", label: "Activity", icon: RiPulseLine },
   { id: "accounts", label: "Accounts", icon: RiGroupLine },
   { id: "settings", label: "Settings", icon: RiSettings3Line },
 ] as const;
 
-const VIEW = { overview: Overview, automations: Automations, reels: Reels, activity: Activity, accounts: Accounts, settings: Settings };
+const VIEW = { overview: Overview, automations: Automations, reels: Reels, schedule: Schedule, activity: Activity, accounts: Accounts, settings: Settings };
 
 export default function Shell() {
   const { data, view, draft, go } = useStore();
@@ -49,7 +51,7 @@ export default function Shell() {
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-6 overflow-y-auto border-e border-line bg-surface p-4 lg:flex">
         <a href="#overview" className="rounded-control-md px-1 pt-1" aria-label="InstaDM overview"><Logo /></a>
         <AccountSwitcher />
-        <SideNavigation aria-label="Main" currentId={view} sections={[{ items: nav(["overview", "automations", "reels", "activity"]) }, { title: "Manage", items: nav(["accounts", "settings"]) }]} />
+        <SideNavigation aria-label="Main" currentId={view} sections={[{ items: nav(["overview", "automations", "reels", "schedule", "activity"]) }, { title: "Manage", items: nav(["accounts", "settings"]) }]} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -78,7 +80,7 @@ export default function Shell() {
       </div>
 
       <div className="lg:hidden">
-        <BottomNavigation fixed aria-label="Main" currentId={view} onNavigate={(id) => go(id as View)} items={PAGES.filter((p) => p.id !== "accounts").map((p) => ({ id: p.id, label: "short" in p ? p.short : p.label, icon: p.icon }))} />
+        <BottomNavigation fixed aria-label="Main" currentId={view} onNavigate={(id) => go(id as View)} items={PAGES.filter((p) => p.id !== "accounts" && p.id !== "activity").map((p) => ({ id: p.id, label: "short" in p ? p.short : p.label, icon: p.icon }))} />
       </div>
 
       <Search isOpen={searching} onOpenChange={setSearching} toggleTheme={toggleTheme} />

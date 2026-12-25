@@ -4,7 +4,7 @@ import { AlertDialog, toast } from "@windesign-ds/react";
 import { api, errorText } from "./api";
 import type { Automation, Data, Media } from "./types";
 
-export const VIEWS = ["overview", "automations", "reels", "activity", "accounts", "settings"] as const;
+export const VIEWS = ["overview", "automations", "reels", "schedule", "activity", "accounts", "settings"] as const;
 export type View = (typeof VIEWS)[number];
 
 interface Confirm { title: string; body: string; action: string; danger?: boolean }

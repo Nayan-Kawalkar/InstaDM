@@ -10,9 +10,10 @@
     "build": "tsc -p web && vite build web -c web/vite.config.mjs",
     "dev": "vite web -c web/vite.config.mjs",
     "local": "node scripts/dev-server.mjs",
-    "test": "node scripts/test-local.mjs"
+    "test": "node scripts/test-local.mjs && node scripts/test-posts.mjs"
   },
   "devDependencies": {
+    "@internationalized/date": "3.12.4",
     "@remixicon/react": "4.9.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",
@@ -27,5 +28,16 @@
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
     "vite": "8.4.6"
+  },
+  "dependencies": {
+    "@vercel/blob": "3.0.1",
+    "@vercel/queue": "0.12.1",
+    "@vercel/schedules": "0.1.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.23",
+    "@vercel/cli-config": {
+      "zod": "4.6.7"
+    }
   }
 }
