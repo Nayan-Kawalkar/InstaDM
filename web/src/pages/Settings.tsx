@@ -44,7 +44,7 @@ export function Settings() {
           </div>
         </Card>
         <Card as="section">
-          <CardHeader title="Connection" action={<Button size="sm" variant="secondary" onPress={() => go("accounts")}>Manage accounts</Button>} />
+          <CardHeader title="Connection" action={<Button size="sm" variant="secondary" onPress={() => go("accounts")}>{data.owner ? "Manage accounts" : "Update token"}</Button>} />
           <div className="px-5 pt-4 pb-5">
             <ul>
               <CheckRow ok={status.token} title="Access token">{status.token ? (status.tokenType === "facebook" ? "Unified login token (EAA…)" : "Instagram login token (IGAA…)") : "Missing. Add it in Accounts."}</CheckRow>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Alert, Button, Card, CardHeader, Chip, CodeBlock, Dialog, Disclosure, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, PasswordField, Skeleton, toast } from "@windesign-ds/react";
-import { RiAddLine, RiDeleteBinLine, RiGroupLine, RiKey2Line, RiMore2Fill } from "@remixicon/react";
+import { Alert, Button, Card, CardHeader, Chip, CodeBlock, CopyButton, Dialog, Disclosure, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, PasswordField, Skeleton, toast } from "@windesign-ds/react";
+import { RiAddLine, RiDeleteBinLine, RiGroupLine, RiKey2Line, RiLockPasswordLine, RiMore2Fill } from "@remixicon/react";
 import { api, errorText } from "../api";
 import { AccountAvatar, Metric, PageHeader } from "../components/common";
 import { accountLabel, num, plural, timeAgo } from "../lib";
@@ -13,6 +13,8 @@ export function Accounts() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<{ id: string } | null>(null);
   const [key, setKey] = useState("");
+  const [loginFor, setLoginFor] = useState<ManagedAccount | null>(null);
+  const { owner } = data;
 
   const load = useCallback(async () => {
     setError("");
@@ -41,7 +43,7 @@ export function Accounts() {
     switchAccount(a.id === data.accountId ? null : data.accountId);
   }
   async function createKey() {
-    if (info?.claude.active && !(await confirm({ title: "Make a new key?", body: "The old key stops working straight away.", action: "Make new key" }))) return;
+    if (info?.claude?.active && !(await confirm({ title: "Make a new key?", body: "The old key stops working straight away.", action: "Make new key" }))) return;
     const r = await send<{ key: string }>({ action: "createClaudeKey" });
     if (r) setKey(r.key);
   }
@@ -55,7 +57,11 @@ export function Accounts() {
 
   return (
     <>
-      <PageHeader title="Accounts" description="Every Instagram account you manage. Each has its own reels, auto-DMs and activity." actions={<Button leadingIcon={RiAddLine} onPress={() => setAdding({ id: "" })}>Add account</Button>} />
+      <PageHeader
+        title={owner ? "Accounts" : "Account"}
+        description={owner ? "Every Instagram account you manage. Each has its own reels, auto-DMs, settings and activity, and can have its own login." : "Your Instagram connection. This login opens only this account."}
+        actions={owner && <Button leadingIcon={RiAddLine} onPress={() => setAdding({ id: "" })}>Add account</Button>}
+      />
       {error && <Alert tone="danger" title="Couldn't load your accounts" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {!info && !error && <Skeleton className="h-48" />}
       {info && (
@@ -73,27 +79,28 @@ export function Accounts() {
                     <AccountAvatar account={a} size="lg" />
                     <div className="min-w-0 flex-1">
                       <h2 className="truncate text-body-md-strong text-fg">{accountLabel(a)}</h2>
-                      <p className="text-body-sm text-fg-secondary">{a.active} of {plural(a.total, "auto-DM")} on{a.paused ? " · paused" : ""}</p>
+                      <p className="text-body-sm text-fg-secondary">{a.active} of {plural(a.total, "auto-DM")} on{a.paused ? " · paused" : ""}{owner && a.hasLogin ? " · own login" : ""}</p>
                     </div>
-                    <MenuTrigger>
+                    {owner && <MenuTrigger>
                       <Button size="sm" iconOnly variant="tertiary" leadingIcon={RiMore2Fill} aria-label={`More actions for ${accountLabel(a)}`} />
-                      <Menu onAction={(k) => (k === "token" ? setAdding({ id: a.id }) : void remove(a))}>
+                      <Menu onAction={(k) => (k === "token" ? setAdding({ id: a.id }) : k === "login" ? setLoginFor(a) : void remove(a))}>
+                        <MenuItem id="login" icon={RiLockPasswordLine}>{a.hasLogin ? "Change its login" : "Give it its own login"}</MenuItem>
                         <MenuItem id="token" icon={RiKey2Line}>Update token</MenuItem>
                         {a.addedAt && <MenuItem id="remove" icon={RiDeleteBinLine} variant="danger">Remove account</MenuItem>}
                       </Menu>
-                    </MenuTrigger>
+                    </MenuTrigger>}
                   </div>
                   {!a.hasToken && <Alert tone="danger" title="Needs a new access token" />}
                   <div className="mt-auto flex items-end justify-between border-t border-line pt-4">
                     <div className="flex gap-4" title="Last 30 days"><Metric value={num(a.month.comments)} label="comments" /><Metric value={num(a.month.delivered)} label="delivered" /></div>
-                    {a.id === data.accountId ? <Chip color="lime">Managing now</Chip> : <Button size="sm" variant="secondary" onPress={() => { go("overview"); switchAccount(a.id); }}>Manage</Button>}
+                    {!owner ? <Button size="sm" variant="secondary" onPress={() => setAdding({ id: a.id })}>Update token</Button> : a.id === data.accountId ? <Chip color="lime">Managing now</Chip> : <Button size="sm" variant="secondary" onPress={() => { go("overview"); switchAccount(a.id); }}>Manage</Button>}
                   </div>
                 </Card>
               ))}
             </ul>
           ) : <EmptyState variant="ruled" icon={RiGroupLine} title="No accounts yet" description="Add your first Instagram account to start." />}
 
-          <Card as="section">
+          {info.claude && <Card as="section">
             <CardHeader title="Claude Code access" description="Let Claude Code set up auto-DMs, reply to comments and send DMs on every account here. It never sees your Instagram tokens."
               action={info.claude.active ? <Chip color="lime">On</Chip> : <Chip color="neutral">Off</Chip>} />
             <div className="flex flex-col gap-4 px-5 pt-4 pb-5">
@@ -108,16 +115,65 @@ export function Accounts() {
                 {info.claude.active && <Button variant="tertiary" onPress={revokeKey}>Turn off access</Button>}
               </div>
             </div>
-          </Card>
+          </Card>}
         </>
       )}
+      {loginFor && <LoginDialog account={loginFor} onClose={() => setLoginFor(null)} send={send} />}
       {adding && <AccountDialog id={adding.id} onClose={() => setAdding(null)} />}
     </>
   );
 }
 
+function LoginDialog({ account, onClose, send }: { account: ManagedAccount; onClose: () => void; send: <T>(body: { action: string; id?: string }) => Promise<(AccountsData & T) | null> }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const name = accountLabel(account);
+
+  async function create() {
+    setBusy(true);
+    const r = await send<{ password: string }>({ action: "createLogin", id: account.id });
+    if (r) setPassword(r.password);
+    setBusy(false);
+  }
+  async function turnOff() {
+    setBusy(true);
+    if (await send({ action: "deleteLogin", id: account.id })) {
+      toast.success(`${name}'s login is off`);
+      onClose();
+    } else setBusy(false);
+  }
+
+  return (
+    <Modal isOpen onOpenChange={(open) => !open && onClose()}>
+      <Dialog
+        title={`Login for ${name}`}
+        description="It opens this account only: its reels, auto-DMs, activity and settings. Your own password still opens every account."
+        footer={
+          password ? <Button onPress={onClose}>Done</Button> : (
+            <>
+              {account.hasLogin && <Button variant="tertiary" className="me-auto" isDisabled={busy} onPress={turnOff}>Turn off login</Button>}
+              <Button variant="secondary" onPress={onClose}>Cancel</Button>
+              <Button isPending={busy} onPress={create}>{account.hasLogin ? "Make a new password" : "Create login"}</Button>
+            </>
+          )
+        }
+      >
+        {password ? (
+          <div className="flex flex-col gap-4">
+            <CodeBlock wrap title="Shown only now" code={`${location.origin}\nPassword: ${password}`} />
+            <CopyButton value={`InstaDM login for ${name}\n${location.origin}\nPassword: ${password}`} label="Copy link and password" variant="secondary" className="self-start" />
+            <p className="text-body-sm text-fg-secondary">Send this privately to whoever manages {name}. They log in on the same page, with this password.</p>
+          </div>
+        ) : (
+          <p className="text-body-md text-fg-secondary">{account.hasLogin ? "This account has a login. A new password replaces the old one and logs out anyone using it." : "InstaDM makes a strong password for you to share. You can change it or turn it off at any time."}</p>
+        )}
+      </Dialog>
+    </Modal>
+  );
+}
+
 function AccountDialog({ id: startId, onClose }: { id: string; onClose: () => void }) {
-  const { switchAccount } = useStore();
+  const { data, switchAccount } = useStore();
   const [token, setToken] = useState("");
   const [id, setId] = useState(startId);
   const [error, setError] = useState("");
@@ -145,7 +201,7 @@ function AccountDialog({ id: startId, onClose }: { id: string; onClose: () => vo
         <form id="account-form" method="post" onSubmit={save} className="flex flex-col gap-4">
           {error && <Alert tone="danger" title="Couldn't save the account" announce="assertive">{error}</Alert>}
           <PasswordField label="Access token" name="token" autoComplete="off" placeholder="IGAA… or EAA…" isRequired autoFocus value={token} onChange={setToken} />
-          <Input label="Account ID" name="accountId" inputMode="numeric" autoComplete="off" placeholder="1784…" hint="The long number under the username in Meta's token window." value={id} onChange={setId} />
+          {data.owner && <Input label="Account ID" name="accountId" inputMode="numeric" autoComplete="off" placeholder="1784…" hint="The long number under the username in Meta's token window." value={id} onChange={setId} />}
           <Disclosure title="Where do I get the token?" className="border-b-0">
             <ol className="flex list-decimal flex-col gap-2 ps-5 text-body-md text-fg-secondary">
               <li>Make sure the account is Professional (Creator or Business).</li>

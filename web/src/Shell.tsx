@@ -31,12 +31,13 @@ export default function Shell() {
   const [searching, setSearching] = useState(false);
   const { resolvedTheme, setTheme } = useTheme();
   const Page = VIEW[view];
-  const title = PAGES.find((p) => p.id === view)!.label;
+  const label = (p: (typeof PAGES)[number]) => (p.id === "accounts" && !data.owner ? "Account" : p.label);
+  const title = label(PAGES.find((p) => p.id === view)!);
   useEffect(() => { document.title = `${title} · InstaDM`; }, [title]);
 
   const nav = (ids: View[]) =>
     PAGES.filter((p) => ids.includes(p.id)).map((p) => ({
-      id: p.id, label: p.label, icon: p.icon, href: "#" + p.id,
+      id: p.id, label: label(p), icon: p.icon, href: "#" + p.id,
       badge: p.id === "automations" ? data.automations.length || undefined : p.id === "accounts" && data.accounts.length > 1 ? data.accounts.length : undefined,
     }));
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
@@ -89,6 +90,13 @@ export default function Shell() {
 function AccountSwitcher() {
   const { data, switchAccount, go } = useStore();
   const account = data.accounts.find((a) => a.id === data.accountId);
+  if (!data.owner && account)
+    return (
+      <p className="flex w-full max-w-64 items-center gap-2.5 px-1 py-2">
+        <AccountAvatar account={account} size="sm" />
+        <span className="min-w-0 flex-1 truncate text-body-md-strong text-fg">{accountLabel(account)}</span>
+      </p>
+    );
   return (
     <MenuTrigger>
       <Trigger aria-label={`Instagram account: ${account ? accountLabel(account) : "none"}. Switch account`} className={`flex w-full max-w-64 cursor-pointer items-center gap-2.5 rounded-control-md border border-line bg-surface px-2.5 py-2 text-start data-[hovered]:bg-surface-hover ${focusRing}`}>

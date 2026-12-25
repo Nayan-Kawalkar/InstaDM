@@ -273,7 +273,59 @@ checkQ("IDs can't change the API path", (await tool("reply_to_comment", { accoun
 checkQ("Claude's actions are in the activity log", (await store.getActivity("5551")).some((a) => a.type === "claude_reply"));
 await accPost({ action: "revokeClaudeKey" });
 checkQ("revoked key -> 401", (await rpc("tools/list", {}, key)).status === 401);
+
+// ---- 12b. A login for one account opens only that account ----
+const logInAs = async (password) => {
+  const r = await auth.POST(new Request("http://x/api/auth", { method: "POST", body: JSON.stringify({ password }) }));
+  return r.status === 200 ? r.headers.get("set-cookie").split(";")[0] : null;
+};
+const asked = async (api, method, path, c, body) => {
+  const r = await api[method](new Request("http://x/api/" + path, { method, headers: { cookie: c }, body: body && JSON.stringify(body) }));
+  return { status: r.status, text: await r.clone().text(), body: await r.json() };
+};
+const mediaApi = await import("../api/media.js");
+const made = (await accPost({ action: "createLogin", id: "5551" })).body;
+const secondCookie = await logInAs(made.password);
+checkQ("an account can get its own login", Boolean(secondCookie) && made.accounts.find((a) => a.id === "5551").hasLogin && !made.accounts.find((a) => a.id === "999").hasLogin);
+checkQ("its password is stored only as a hash", !(await store.getShared("logins")).includes(made.password));
+let own = await asked(data, "GET", "data?account=999", secondCookie);
+checkQ("asking for another account's data gives only your own", own.status === 200 && own.body.accountId === "5551" && own.body.owner === false && own.body.accounts.length === 1 && !own.text.includes('"999"'));
+const firstBefore = JSON.stringify([await store.getAutomations("999"), await store.getSettings("999"), await store.getActivity("999")]);
+const autoId = (await store.getAutomations("999"))[0]?.id;
+const blocked = await Promise.all([
+  asked(data, "POST", "data", secondCookie, { account: "999", action: "saveSettings", settings: { paused: true } }),
+  asked(data, "POST", "data", secondCookie, { account: "999", action: "saveAutomation", automation: { name: "x" } }),
+  asked(data, "POST", "data", secondCookie, { account: "999", action: "deleteAutomation", id: autoId }),
+  asked(data, "POST", "data", secondCookie, { account: "999", action: "clearActivity" }),
+  asked(data, "POST", "data", secondCookie, { account: "5551", action: "copyAutomation", id: kit.id, to: ["999"] }),
+  asked(mediaApi, "GET", "media?account=999", secondCookie),
+]);
+checkQ("it can't change, copy to or browse another account", blocked.every((r) => r.status === 404) && firstBefore === JSON.stringify([await store.getAutomations("999"), await store.getSettings("999"), await store.getActivity("999")]));
+own = await asked(data, "POST", "data", secondCookie, { account: "5551", action: "saveSettings", settings: { paused: true } });
+checkQ("it controls its own account", own.status === 200 && own.body.settings.paused && !(await store.getSettings("999")).paused);
+await store.saveSettings("5551", { paused: false });
+own = await asked(accountsApi, "GET", "accounts", secondCookie);
+checkQ("the accounts page shows only itself, and no Claude key", own.body.accounts.length === 1 && own.body.accounts[0].id === "5551" && own.body.claude === null && !own.body.unknown.length);
+const ownerOnly = await Promise.all(["remove", "createLogin", "deleteLogin", "createClaudeKey", "revokeClaudeKey"].map((action) => asked(accountsApi, "POST", "accounts", secondCookie, { action, id: "999" })));
+checkQ("owner actions are refused", ownerOnly.every((r) => r.status === 403));
+own = await asked(accountsApi, "POST", "accounts", secondCookie, { action: "add", token: "IGAA-second", id: "999" });
+checkQ("it can only update its own token", own.status === 200 && own.body.added.id === "5551");
+const ownFirst = (await accPost({ action: "createLogin", id: "999" })).body.password;
+own = await asked(accountsApi, "POST", "accounts", await logInAs(ownFirst), { action: "add", token: "IGAA-second" });
+checkQ("another account's token is refused", own.status === 403);
+await accPost({ action: "deleteLogin", id: "999" });
+const forged = secondCookie.replace(".5551.", ".999.");
+const asOwner = secondCookie.replace(".5551.", ".");
+checkQ("an edited cookie is refused", (await asked(data, "GET", "data", forged)).status === 401 && (await asked(data, "GET", "data", asOwner)).status === 401);
+const renewed = (await accPost({ action: "createLogin", id: "5551" })).body.password;
+checkQ("a new password ends old sessions", (await asked(data, "GET", "data", secondCookie)).status === 401 && !(await logInAs(made.password)));
+const thirdCookie = await logInAs(renewed);
+await accPost({ action: "deleteLogin", id: "5551" });
+checkQ("turning a login off ends its sessions", Boolean(thirdCookie) && (await asked(data, "GET", "data", thirdCookie)).status === 401 && !(await logInAs(renewed)));
+checkQ("the owner still sees every account", (await asked(data, "GET", "data", cookie)).body.accounts.length === 2);
+await accPost({ action: "createLogin", id: "5551" });
 acc = await accPost({ action: "remove", id: "5551" });
+checkQ("removing an account removes its login", (await store.getShared("logins")) === "{}");
 checkQ("removed account is gone, its auto-DMs are kept", acc.body.accounts.length === 1 && (await store.getAutomations("5551")).length === 2);
 
 // ---- 13. Daily counts ----

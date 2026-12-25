@@ -64,7 +64,10 @@ To add one (dashboard → **Accounts**):
 4. Paste the token and account ID in **Accounts**.
 
 The account in `IG_USER_ID` / `IG_ACCESS_TOKEN` is always included. Pasting a newer token for it in **Accounts** replaces the one from Vercel, with no redeploy.
-**Copy to another account** (people icon on an auto-DM) makes a switched-off copy; choose that account's reels, then turn it on.
+
+**Separate logins.** Your `DASHBOARD_PASSWORD` opens every account. To let someone manage just one, open **Accounts → ⋮ → Give it its own login** and send them the link and password. The server only lets that login see and change its own account; it can't add or remove accounts or use the Claude Code key. Making a new password, or turning the login off, logs that person out at once.
+
+**Copy to another account** (in an auto-DM's ⋮ menu) makes a switched-off copy; choose that account's reels, then turn it on.
 
 ## Claude Code
 

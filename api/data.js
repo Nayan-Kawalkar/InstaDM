@@ -1,11 +1,12 @@
 // Dashboard data: automations, settings, stats, activity, account status.
-import { isAuthed, json, unauthorized } from "../lib/auth.js";
+import { json, unauthorized } from "../lib/auth.js";
+import { access } from "../lib/logins.js";
 import * as store from "../lib/store.js";
 import { getAccount } from "../lib/instagram.js";
-import { getAccounts, matchAccount, publicAccount, saveProfile } from "../lib/accounts.js";
+import { matchAccount, publicAccount, saveProfile } from "../lib/accounts.js";
 import { copyForAccount } from "../lib/automations.js";
 
-async function snapshot(acct, { withAccount = false } = {}) {
+async function snapshot(who, acct, { withAccount = false } = {}) {
   const [automations, settings, stats, activity, account, daily] = acct
     ? await Promise.all([
         store.getAutomations(acct.id),
@@ -24,7 +25,7 @@ async function snapshot(acct, { withAccount = false } = {}) {
     settings,
     stats,
     activity,
-    ...(withAccount ? { account, daily, today: store.dayOf(), accounts: (await getAccounts()).map(publicAccount) } : {}),
+    ...(withAccount ? { account, daily, today: store.dayOf(), owner: who.owner, accounts: who.accounts.map(publicAccount) } : {}),
     status: {
       storage: store.storageConfigured(),
       token: Boolean(acct?.token),
@@ -36,12 +37,13 @@ async function snapshot(acct, { withAccount = false } = {}) {
 }
 
 export async function GET(request) {
-  if (!isAuthed(request)) return unauthorized();
   try {
+    const who = await access(request);
+    if (!who) return unauthorized();
     // An unknown ID (e.g. an account that was just removed) falls back to the first one.
-    const accounts = await getAccounts();
+    const { accounts } = who;
     const acct = matchAccount(accounts, new URL(request.url).searchParams.get("account")) ?? accounts[0];
-    return json(await snapshot(acct, { withAccount: true }));
+    return json(await snapshot(who, acct, { withAccount: true }));
   } catch (e) {
     return json({ error: e.message }, 500);
   }
@@ -49,11 +51,12 @@ export async function GET(request) {
 
 // POST { action, ... }
 export async function POST(request) {
-  if (!isAuthed(request)) return unauthorized();
   const body = await request.json().catch(() => ({}));
   try {
+    const who = await access(request);
+    if (!who) return unauthorized();
     // Changes must name their account: never write to a guessed one.
-    const accounts = await getAccounts();
+    const { accounts } = who;
     const acct = matchAccount(accounts, body.account);
     if (!acct) return json({ error: "That account isn't connected any more. Refresh the page." }, 404);
     switch (body.action) {
@@ -88,7 +91,7 @@ export async function POST(request) {
       default:
         return json({ error: "Unknown action" }, 400);
     }
-    return json(await snapshot(acct));
+    return json(await snapshot(who, acct));
   } catch (e) {
     return json({ error: e.message }, 500);
   }

@@ -33,13 +33,15 @@ export interface ActivityEvent {
 }
 
 export interface Account { id: string; username?: string | null; name?: string | null; picture?: string | null; hasToken?: boolean; fromEnv?: boolean; addedAt?: string | null }
-export interface ManagedAccount extends Account { active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
+export interface ManagedAccount extends Account { hasLogin: boolean; active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
 
 export interface Settings { paused: boolean; sendResourceIfFollowCheckFails: boolean }
 
 export interface Profile { ok: boolean; error?: string; username?: string; followers_count?: number; media_count?: number; profile_picture_url?: string }
 
 export interface Data {
+  /** False for someone using one account's own login. */
+  owner: boolean;
   accountId: string | null;
   automations: Automation[];
   settings: Settings;
@@ -57,5 +59,5 @@ export interface Media { id: string; type: string; caption?: string; thumb?: str
 export interface AccountsData {
   accounts: ManagedAccount[];
   unknown: { id: string; lastSeen: string }[];
-  claude: { active: boolean; lastUsed?: string | null };
+  claude: { active: boolean; lastUsed?: string | null } | null;
 }
