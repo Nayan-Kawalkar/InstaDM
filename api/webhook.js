@@ -71,9 +71,9 @@ export async function POST(request) {
 }
 
 // APP_SECRET may hold one secret or several separated by commas
-// (e.g. "instagramAppSecret,facebookAppSecret"). INSTAGRAM_APP_SECRET counts too; a match on any is accepted.
+// (e.g. "instagramAppSecret,facebookAppSecret"). META_APP_SECRET counts too; a match on any is accepted.
 function isValidSignature(raw, header) {
-  const secrets = `${process.env.APP_SECRET ?? ""},${process.env.INSTAGRAM_APP_SECRET ?? ""}`.split(",").map((s) => s.trim()).filter(Boolean);
+  const secrets = `${process.env.APP_SECRET ?? ""},${process.env.META_APP_SECRET ?? ""}`.split(",").map((s) => s.trim()).filter(Boolean);
   if (!secrets.length) {
     console.error("APP_SECRET is not set: rejecting webhook POSTs until it is.");
     return false;

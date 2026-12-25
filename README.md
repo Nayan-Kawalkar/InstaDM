@@ -65,7 +65,12 @@ To make one (dashboard → **Brands → New brand**), give it a name and colour,
 1. **YouTube → Connect:** sign in with the Google account that has the channel.
 2. **Instagram → Connect:** log in and choose **Allow** (set up once, see below), or paste an access token. The account must be Professional, with **Connected tools → Allow access to messages** on. In your Meta app, add it under **App roles** as an Instagram Tester and accept the invite in Instagram. For a token: API setup → **Add account** → log in as that account → turn on its webhook subscription → **Generate token**.
 
-**Setting up the Instagram login (once, for all brands).** In your Meta app: **Instagram → API setup with Instagram login → Set up Instagram business login**, and add the redirect address `https://YOUR-SITE/api/accounts`. In Vercel add `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` (the Instagram app ID and secret from that page), then redeploy. The webhook still has to be set up once in the Meta app; the login then switches on events for each account. Accounts you own or manage only need to be added to the app. For other people's accounts, Meta requires App Review (Advanced Access) and a Live app.
+**Setting up the Instagram login (once, for all brands).** In your Meta app open **Use cases → Instagram → API setup with Unified login**:
+1. Under **Configure your app**, use a configuration with `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages` and `instagram_content_publish` (add `instagram_manage_insights` for views and saves), and register the redirect address `https://YOUR-SITE/api/accounts`.
+2. Under **Configure webhooks**, add `https://YOUR-SITE/api/webhook` with your `VERIFY_TOKEN`, and choose `comments`, `messages` and `messaging_postbacks`.
+3. In Vercel add `META_APP_ID` and `META_APP_SECRET` (App settings → Basic) and `META_CONFIG_ID` (the Configuration ID), then redeploy.
+
+The login switches on events for each account by itself, and its tokens don't expire if the configuration says **Never**. Accounts of people with a role on the app work without review. For other people's accounts, Meta requires App Review (Advanced Access) and a Live app. Newer Meta apps don't offer the older "Instagram login", so InstaDM doesn't use it.
 
 A brand works with only one of the two connected. An Instagram account can be in one brand only.
 

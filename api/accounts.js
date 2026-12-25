@@ -30,8 +30,8 @@ async function overview({ owner, accounts }) {
 }
 
 // GET                     → the brands
-// GET ?instagram=BRAND_ID → sends the browser to Instagram to log in
-// GET ?code=…&state=…     → Instagram sends the browser back here
+// GET ?instagram=BRAND_ID → sends the browser to Meta to log in
+// GET ?code=…&state=…     → Meta sends the browser back here
 export async function GET(request) {
   const url = new URL(request.url), q = url.searchParams, here = addressOf(url, PATH);
   if (q.has("state")) {
@@ -51,7 +51,7 @@ export async function GET(request) {
     if (q.has("instagram")) {
       const brand = who.accounts.find((a) => a.id === q.get("instagram"));
       if (!brand) return json({ error: "Brand not found" }, 404);
-      if (!instagramReady()) return json({ error: "Set INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET first" }, 409);
+      if (!instagramReady()) return json({ error: "Set META_APP_ID, META_APP_SECRET and META_CONFIG_ID first" }, 409);
       if (process.env.VERCEL && !storageConfigured()) return json({ error: "Connect storage first, or this won't be saved." }, 409);
       const { state, cookie } = instagramSignIn.start(brand.id);
       return redirectTo(instagramUrl(here, state), cookie);

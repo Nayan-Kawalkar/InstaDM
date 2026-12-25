@@ -31,7 +31,7 @@ async function snapshot(who, acct, { withAccount = false } = {}) {
       storage: store.storageConfigured(),
       token: Boolean(acct?.token),
       tokenType: acct?.token?.startsWith("EAA") ? "facebook" : "instagram",
-      appSecret: Boolean(process.env.APP_SECRET || process.env.INSTAGRAM_APP_SECRET),
+      appSecret: Boolean(process.env.APP_SECRET || process.env.META_APP_SECRET),
       verifyToken: Boolean(process.env.VERIFY_TOKEN),
     },
   };

@@ -8,15 +8,17 @@ import { Alert, Button, CopyButton, Disclosure, Input, Modal, PasswordField, Rea
 const FAILED: Record<string, string> = {
   expired: "The login took too long or was opened in another browser. Try again.",
   cancelled: "The login was cancelled.",
-  permission: "Leave every permission switched on at Instagram's page, then try again.",
+  permission: "Leave every permission switched on at Meta's page, then try again.",
   different: "You logged in to a different Instagram account than this brand uses. Log in to the brand's own account, or make a new brand for the other one.",
   taken: "That Instagram account already belongs to another brand.",
+  several: "You shared more than one new Instagram account. Connect again and choose only this brand's account.",
+  noaccount: "No Instagram account was shared. Connect again and choose this brand's Professional account.",
   nobrand: "That brand was removed.",
-  secret: "The Instagram app ID or secret is wrong. Check INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET in Vercel, then redeploy.",
+  secret: "The Meta app ID or secret is wrong. Check META_APP_ID and META_APP_SECRET in Vercel, then redeploy.",
   failed: "Instagram didn't complete the login. Make sure the account is Professional and was accepted as a tester of your Meta app, then try again.",
   error: "InstaDM couldn't finish connecting. Try again in a minute.",
 };
-/** Shows what Instagram's login ended with, read once from the address bar. */
+/** Shows what Meta's login ended with, read once from the address bar. */
 export function showInstagramResult() {
   const url = new URL(location.href);
   const result = url.searchParams.get("instagram");
@@ -28,20 +30,21 @@ export function showInstagramResult() {
   else toast.error("Instagram isn't connected", { description: FAILED[result] ?? FAILED.failed });
 }
 
-/** Log in at Instagram, or paste a token. */
+/** Log in at Meta, or paste a token. */
 export function ConnectInstagram({ brand, id, ready, onClose }: { brand?: ManagedAccount; id: string; ready: boolean; onClose: () => void }) {
   const [paste, setPaste] = useState(!brand || !ready);
   if (paste || !brand) return <TokenDialog brand={brand} id={id} onClose={onClose} onBack={brand && ready ? () => setPaste(false) : undefined} />;
   return (
-    <Modal wide onClose={onClose} title={`${brand.instagram ? "Reconnect" : "Connect"} Instagram ${brand.instagram ? "for" : "to"} ${brandLabel(brand)}`} description="Log in at Instagram and choose Allow. InstaDM never sees the password."
+    <Modal wide onClose={onClose} title={`${brand.instagram ? "Reconnect" : "Connect"} Instagram ${brand.instagram ? "for" : "to"} ${brandLabel(brand)}`} description="Log in at Meta and allow access. InstaDM never sees the password."
       footer={<>
         <Button variant="tertiary" className="me-auto" onPress={() => setPaste(true)}>Use a token</Button>
         <Button variant="secondary" onPress={onClose}>Cancel</Button>
-        <Button onPress={() => location.assign(`/api/accounts?instagram=${encodeURIComponent(brand.id)}`)}>Continue to Instagram</Button>
+        <Button onPress={() => location.assign(`/api/accounts?instagram=${encodeURIComponent(brand.id)}`)}>Continue</Button>
       </>}>
       <ol className="flex list-decimal flex-col gap-2 ps-5 text-base text-fg-2">
-        <li>Log in to {brand.username ? `@${brand.username}` : "this brand's Instagram account"}. It must be Professional (Creator or Business).</li>
-        <li>Leave every permission on, then choose Allow.</li>
+        <li>Log in with Instagram, or with the Facebook account that manages it.</li>
+        <li>Choose only {brand.username ? `@${brand.username}` : "this brand's Instagram account"}. It must be Professional (Creator or Business).</li>
+        <li>Leave every permission on and finish.</li>
       </ol>
     </Modal>
   );
@@ -54,11 +57,11 @@ function SetUpLogin() {
       <div className="flex flex-col gap-3 text-fg-2">
         <p>Set this up once in your Meta app, for all brands.</p>
         <ol className="flex list-decimal flex-col gap-2 ps-5">
-          <li>Open Instagram → API setup with Instagram login → Set up Instagram business login, and add this redirect address:</li>
+          <li>Open Use cases → Instagram → API setup with Unified login. Under Configure your app, register this redirect address:</li>
         </ol>
         <ReadOnly label="Redirect address" value={redirect}><CopyButton value={redirect} size="xs" /></ReadOnly>
         <ol start={2} className="flex list-decimal flex-col gap-2 ps-5">
-          <li>In Vercel → Settings → Environment Variables, add INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET. Use the Instagram app ID and secret from that page, not the Meta app's own ID.</li>
+          <li>In Vercel → Settings → Environment Variables, add META_APP_ID and META_APP_SECRET (App settings → Basic) and META_CONFIG_ID (the Configuration ID on the Unified login page).</li>
           <li>Redeploy.</li>
         </ol>
       </div>
