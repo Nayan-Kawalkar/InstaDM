@@ -38,7 +38,7 @@ export function ActivityFeed({ events, compact = false }: { events: ActivityEven
               {detail && <p className="text-sm text-fg-2 wrap-anywhere">{detail}</p>}
               {failed && <p className="mt-1 text-sm text-bad wrap-anywhere">{e.error ?? "Unknown error"}</p>}
             </div>
-            <time dateTime={e.t} title={new Date(e.t).toLocaleString()} className="shrink-0 text-xs text-fg-2">{timeAgo(e.t)}</time>
+            <time dateTime={e.t} title={new Date(e.t).toLocaleString(undefined, { hour12: true })} className="shrink-0 text-xs text-fg-2">{timeAgo(e.t)}</time>
           </li>
         );
       })}

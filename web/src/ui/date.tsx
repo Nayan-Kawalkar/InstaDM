@@ -9,7 +9,7 @@ const step = cx("grid size-8 cursor-pointer place-items-center rounded-md text-f
 
 export function DateTimePicker({ label, value, onChange, minValue }: { label: string; value: ZonedDateTime | null; onChange: (v: ZonedDateTime | null) => void; minValue: DateValue }) {
   return (
-    <DatePicker granularity="minute" hideTimeZone value={value} minValue={minValue as ZonedDateTime} onChange={onChange} className="flex flex-col gap-1.5">
+    <DatePicker granularity="minute" hourCycle={12} hideTimeZone value={value} minValue={minValue as ZonedDateTime} onChange={onChange} className="flex flex-col gap-1.5">
       <Label className={labelClass}>{label}</Label>
       <Group className="flex h-9 items-center rounded-md bg-surface ps-2 pe-1 ring-1 ring-line-strong ring-inset data-focus-within:ring-2 data-focus-within:ring-accent data-invalid:ring-bad sm:max-w-80">
         <DateInput className="flex flex-1">{(s) => <DateSegment segment={s} className="rounded-sm px-0.5 tabular-nums outline-none data-focused:bg-accent data-focused:text-white data-placeholder:text-fg-2 data-focused:data-placeholder:text-white" />}</DateInput>

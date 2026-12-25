@@ -19,6 +19,8 @@ export interface Post {
   aiContent?: boolean;
   kind: "post" | "story";
   files: PostFile[];
+  /** Posted over a day ago, so its files were deleted. */
+  filesGone?: boolean;
   caption: string;
   at: string | null;
   shareToFeed: boolean;
@@ -49,7 +51,7 @@ export const isWaiting = (p: Post) => p.status === "published" && Date.parse(p.p
 
 export const typeName = (p: Pick<Post, "platform" | "kind" | "files">) =>
   isYouTube(p) ? "YouTube" : p.kind === "story" ? "Story" : p.files.length > 1 ? "Carousel" : p.files[0]?.type === "video" ? "Reel" : p.files.length ? "Photo" : "Post";
-export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true });
 export const sortTime = (p: Post) => Date.parse(p.publishedAt ?? p.at ?? "") || 0;
 
 // ---------- one post on both platforms ----------
@@ -66,7 +68,7 @@ export const isOpen = (p: Post) => ["draft", "scheduled", "failed"].includes(p.s
 export const lead = (b: Bundle) => b.find((p) => p.status === "failed") ?? b.find((p) => p.status !== "published") ?? b[0];
 export const bundleTime = (b: Bundle) => sortTime(lead(b));
 export const bundleName = (b: Bundle) => b.find((p) => p.title)?.title || b.find((p) => p.caption)?.caption || typeName(b[0]);
-export const bundleFile = (b: Bundle) => b.flatMap((p) => p.files)[0];
+export const bundleFile = (b: Bundle) => b.flatMap((p) => (p.filesGone ? [] : p.files))[0];
 
 export function toDraft(b: Bundle): PostDraft {
   const open = b.filter(isOpen);

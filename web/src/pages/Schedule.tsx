@@ -233,7 +233,7 @@ function Row({ b, ...actions }: PostActions & { b: Bundle }) {
   const cover = finished && ig && media.items.find((m) => m.id === ig.mediaId);
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-      {cover ? <Cover media={cover} className="h-16 w-12 rounded-md" /> : <Thumb file={finished ? { url: "", type: "video" } : bundleFile(b)} className="h-16 w-12 rounded-md" />}
+      {cover ? <Cover media={cover} className="h-16 w-12 rounded-md" /> : <Thumb file={bundleFile(b) ?? (finished ? { url: "", type: "video" } : undefined)} className="h-16 w-12 rounded-md" />}
       <div className="min-w-0 flex-1 basis-3/5 sm:basis-0">
         <p className="line-clamp-2 font-medium text-fg wrap-anywhere">{name}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

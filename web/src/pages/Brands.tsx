@@ -13,7 +13,7 @@ import { Alert, Badge, Button, Card, CardHeader, CodeBlock, CopyButton, EmptySta
 type Send = <T>(body: { action: string } & Record<string, unknown>) => Promise<(AccountsData & T) | null>;
 type Dialog = { kind: "brand"; brand?: ManagedAccount } | { kind: "instagram"; brand?: ManagedAccount; id?: string } | { kind: "youtube" | "login" | "claude"; brand: ManagedAccount };
 
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 const claudeCommand = (key: string, name: string) => `claude mcp add --transport http --scope user ${name} ${location.origin}/api/mcp --header "Authorization: Bearer ${key}"`;
 
 /** Every brand: its Instagram and YouTube, and who can open it. */

@@ -39,7 +39,7 @@ export function PostCard({ b, dragging, onDrag, ...actions }: Props) {
         onMouseEnter={(e) => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) void video(e)?.play().catch(() => {}); }}
         onMouseLeave={(e) => { const v = video(e); if (v) { v.pause(); v.currentTime = 0.1; } }}
         className={cx("relative block w-full cursor-[inherit] overflow-hidden rounded-lg max-lg:cursor-pointer", nativeRing)}>
-        {cover ? <Cover media={cover} className="aspect-[4/5] w-full lg:aspect-[9/16]" /> : <Thumb file={finished ? { url: "", type: "video" } : bundleFile(b)} className="aspect-[4/5] w-full lg:aspect-[9/16]" />}
+        {cover ? <Cover media={cover} className="aspect-[4/5] w-full lg:aspect-[9/16]" /> : <Thumb file={bundleFile(b) ?? (finished ? { url: "", type: "video" } : undefined)} className="aspect-[4/5] w-full lg:aspect-[9/16]" />}
         <span aria-hidden className="absolute start-2 bottom-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-white">
           {b.map((p) => (isYouTube(p) ? <RiYoutubeLine key={p.id} className="size-4" /> : <RiInstagramLine key={p.id} className="size-4" />))}
         </span>

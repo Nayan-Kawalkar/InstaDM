@@ -46,7 +46,7 @@ export function ComingUp({ info, platform }: { info: ScheduleData | null; platfo
               <Thumb file={bundleFile(b)} className="h-12 w-9 rounded-sm" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{bundleName(b)}</span>
-                <span className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-fg-2">{new Date(bundleTime(b)).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{b.map((p) => <PlatformChip key={p.id} p={p} />)}</span>
+                <span className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-fg-2">{new Date(bundleTime(b)).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}{b.map((p) => <PlatformChip key={p.id} p={p} />)}</span>
               </span>
             </li>
           ))}

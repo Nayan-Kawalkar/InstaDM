@@ -63,6 +63,7 @@ globalThis.fetch = async (url, o = {}) => {
     return done ? J(s.video) : new Response(null, { status: 308, headers: s.got ? { range: `bytes=0-${s.got - 1}` } : {} });
   }
   if (u.host === HOST) {
+    if (b2.refuse) return new Response("", { status: 403 });
     // Every video is there, however often a test deletes it.
     const key = u.searchParams.get("prefix") ?? u.pathname.split("/").slice(2).join("/"), was = b2.deleted.length;
     if (key.endsWith(".mp4") && u.searchParams.get("x-id") !== "DeleteObject" && !b2.files.has(key)) putFile(key, FILE, "video/mp4");
@@ -124,7 +125,7 @@ clock = due - 50 * MIN; await posts.tick(); await advanceTo(due - 29 * MIN);
 let v = g.videos[0], p = await store.getPost("999", r.post.id);
 check("uploaded half an hour early, in pieces, complete", g.videos.length === 1 && v.pieces === 3 && v.got === FILE.length && Math.abs(v.at - (due - 30 * MIN)) < 2000);
 check("private until YouTube publishes it at the exact time", v.meta.status.privacyStatus === "private" && Date.parse(v.meta.status.publishAt) === due && v.meta.snippet.title === "My video" && v.meta.snippet.description === "About it" && v.meta.status.containsSyntheticMedia === true && v.meta.status.selfDeclaredMadeForKids === false && v.auth === "Bearer at-secret-refresh-UC1");
-check("shown as waiting, with its link, and the file is deleted", p.status === "published" && Date.parse(p.publishedAt) === due && p.permalink === "https://youtu.be/vid1" && g.deleted === 1);
+check("shown as waiting, with its link, and the file is kept for now", p.status === "published" && Date.parse(p.publishedAt) === due && p.permalink === "https://youtu.be/vid1" && g.deleted === 0);
 await posts.tick(); await posts.processPost({ acctId: "999", id: p.id }); await advanceTo(clock + 40 * MIN);
 check("never uploaded again", g.sessions.length === 1);
 
@@ -159,7 +160,20 @@ const okBoth = await (await ask({ account: "999", action: "save", posts: pair })
 clock += 31 * MIN; await posts.tick(); await advanceTo(clock + 5 * MIN);
 check("YouTube first, and the file is kept for Instagram", okBoth.posts.length === n + 2 && !("session" in okBoth.posts[0]) && g.videos.length === 1 && !g.igPublished && g.deleted === 0);
 await posts.tick(); await advanceTo(clock + 30 * MIN);
-check("then Instagram, and then the file is deleted", g.igPublished === 1 && g.deleted === 1);
+check("then Instagram, and the file is still kept", g.igPublished === 1 && g.deleted === 0);
+{
+  const mine = async () => (await store.getPosts("999")).filter((x) => x.group && x.files[0].url.includes("both")), wentUp = Math.max(...(await mine()).map((x) => Date.parse(x.publishedAt)));
+  const gone = () => b2.deleted.filter((k) => k.includes("both")).length;
+  await posts.tick(wentUp + 24 * 60 * MIN - MIN);
+  check("posted files are kept for 24 hours", gone() === 0 && (await mine()).length === 2);
+  b2.refuse = true; await posts.tick(wentUp + 24 * 60 * MIN);
+  check("if storage refuses, it's tried again later", gone() === 0 && !(await mine()).every((x) => x.filesGone)); b2.refuse = false;
+  await posts.tick(wentUp + 24 * 60 * MIN + MIN);
+  const once = gone(); // this pretend storage brings a file back, so each half deletes it
+  check("then they're deleted, and the post stays in the list", once > 0 && (await mine()).length === 2 && (await mine()).every((x) => x.filesGone && x.status === "published"), [once, await mine()]);
+  await posts.tick(wentUp + 25 * 60 * MIN);
+  check("and not deleted again", gone() === once);
+}
 check("Instagram gets a temporary link to the private file", /X-Amz-Signature/.test(decodeURIComponent(g.igFile)) && /X-Amz-Expires=21600/.test(decodeURIComponent(g.igFile)), g.igFile);
 
 const halves = async () => { const l = await store.getPosts("999"), group = l[l.length - 1] && l.find((x) => x.group === gid) && gid; return l.filter((x) => x.group === group && group); };
@@ -179,9 +193,10 @@ check("unticking YouTube removes that half and keeps the file", two.length === 1
 two = (await save({ posts: [two[0], video(vid({ group: two[0].group }))] })).posts;
 check("ticking it again links a new half", two.length === 2 && new Set(two.map((x) => x.group)).size === 1);
 await ask({ account: "999", action: "publishNow", ids: two.map((x) => x.id) }); await advanceTo(clock + 3 * MIN);
-check("post now sends both", g.igPublished === 1 && g.videos.length === 1 && g.deleted === 1);
-two = (await save({ posts: [{ ...video(vid()), platform: "instagram" }, video(vid())] })).posts; await ask({ account: "999", action: "delete", ids: two.map((x) => x.id) });
-check("delete removes both, and the file", (await store.getPosts("999")).every((x) => !two.some((y) => y.id === x.id)) && g.deleted === 2);
+check("post now sends both", g.igPublished === 1 && g.videos.length === 1 && g.deleted === 0);
+const apart = vid({ files: [{ url: file[0].url.replace("abc", "edit2"), type: "video" }] });
+two = (await save({ posts: [{ ...video(apart), platform: "instagram" }, video(apart)] })).posts; await ask({ account: "999", action: "delete", ids: two.map((x) => x.id) });
+check("delete removes both, and the file", (await store.getPosts("999")).every((x) => !two.some((y) => y.id === x.id)) && g.deleted === 1);
 
 // ---- the YouTube page ----
 const mediaApi = await import("../api/media.js"), vids = (acct, cookie) => mediaApi.GET(new Request("http://localhost/api/media?platform=youtube&account=" + acct, { headers: { cookie } }));

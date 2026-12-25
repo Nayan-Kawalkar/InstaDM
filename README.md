@@ -86,7 +86,7 @@ Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), sever
 
 Set up once:
 
-1. **File storage (Backblaze B2):** without it you can only schedule files by direct public link. Google Drive share links ("Anyone with the link") also need it: Drive blocks services like Instagram, so InstaDM copies the file first. Files are deleted once they're posted.
+1. **File storage (Backblaze B2):** without it you can only schedule files by direct public link. Google Drive share links ("Anyone with the link") also need it: Drive blocks services like Instagram, so InstaDM copies the file first. Files are deleted 24 hours after they're posted (checked every 15 minutes).
    1. At backblaze.com, make an account and open **B2 Cloud Storage → Buckets → Create a Bucket**. Keep it **Private**.
    2. **Application Keys → Add a New Application Key**: access to **All** buckets, type **Read and Write**. The master key doesn't work here. Copy the key at once; it's shown only one time.
    3. In Vercel → **Settings → Environment Variables** add `B2_ENDPOINT` (on the bucket's page), `B2_BUCKET`, `B2_KEY_ID` and `B2_APPLICATION_KEY`, then redeploy.
