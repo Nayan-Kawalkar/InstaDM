@@ -1,5 +1,5 @@
 // Gets a photo or video ready for Instagram and uploads it.
-import { upload } from "@vercel/blob/client";
+import { api } from "../api";
 import type { PostFile } from "./types";
 
 const MB = 1024 * 1024;
@@ -63,6 +63,21 @@ async function checkVideo(file: File, use: Use) {
   if (s !== null && s > length + 1) throw new FileProblem(`${file.name}: ${use === "story" ? "story videos can be up to 60 seconds" : "videos can be up to 15 minutes"}.`);
 }
 
+/** Sends the file straight to storage. (fetch can't report upload progress.) */
+const send = (to: string, body: Blob, type: string, onProgress: (percent: number) => void, signal: AbortSignal, hint?: string) =>
+  new Promise<void>((done, fail) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", to);
+    x.setRequestHeader("Content-Type", type);
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    x.onload = () => (x.status < 300 ? done() : fail(new Error(/cap_?exceeded|cap exceeded/i.test(x.responseText) ? "Your Backblaze account has reached its limit. Raise it in Backblaze under Caps & Alerts." : `Backblaze refused the file (${x.status}). Try again.`)));
+    x.onerror = () => fail(new Error(hint ?? "the connection was lost. Check your internet and try again."));
+    x.onabort = () => fail(new DOMException("Stopped", "AbortError"));
+    signal.addEventListener("abort", () => x.abort(), { once: true });
+    if (signal.aborted) return x.onabort!(new ProgressEvent("abort"));
+    x.send(body);
+  });
+
 export async function uploadFile(file: File, accountId: string, use: Use, onProgress: (percent: number) => void, signal: AbortSignal): Promise<PostFile> {
   const video = file.type.startsWith("video/") || /\.(mp4|mov|m4v)$/i.test(file.name);
   if (!video && !file.type.startsWith("image/") && !/\.hei[cf]$/i.test(file.name)) throw new FileProblem(`${file.name}: choose a photo or a video.`);
@@ -70,15 +85,8 @@ export async function uploadFile(file: File, accountId: string, use: Use, onProg
   if (video) await checkVideo(file, use);
   const body = video ? file : await photo(file, use === "story");
   const mov = /\.mov$/i.test(file.name) || file.type === "video/quicktime";
-  const [name, contentType] = !video ? ["photo.jpg", "image/jpeg"] : mov ? ["video.mov", "video/quicktime"] : ["video.mp4", "video/mp4"];
-  const r = await upload(`posts/${accountId}/${name}`, body, {
-    access: "public", // Instagram downloads it from this link; the name is random
-    handleUploadUrl: "/api/upload",
-    clientPayload: accountId,
-    contentType,
-    multipart: body.size > 20 * MB,
-    onUploadProgress: (p) => onProgress(p.percentage),
-    abortSignal: signal,
-  });
-  return { url: r.url, type: video ? "video" : "image" };
+  const type = !video ? "image/jpeg" : mov ? "video/quicktime" : "video/mp4";
+  const to = await api<{ put: string; url: string; hint?: string }>("/api/upload", { body: { account: accountId, contentType: type, size: body.size } });
+  await send(to.put, body, type, onProgress, signal, to.hint);
+  return { url: to.url, type: video ? "video" : "image" };
 }

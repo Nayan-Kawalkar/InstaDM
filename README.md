@@ -86,12 +86,17 @@ Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), sever
 
 Set up once:
 
-1. **File storage:** Vercel → your project → **Storage → Create → Blob**, with **Public** access and the read-write token (`BLOB_READ_WRITE_TOKEN`), then redeploy. Without it you can only schedule files by direct public link. Google Drive share links ("Anyone with the link") also need it: Drive blocks services like Instagram, so InstaDM copies the file first. Files are deleted once they're posted.
+1. **File storage (Backblaze B2):** without it you can only schedule files by direct public link. Google Drive share links ("Anyone with the link") also need it: Drive blocks services like Instagram, so InstaDM copies the file first. Files are deleted once they're posted.
+   1. At backblaze.com, make an account and open **B2 Cloud Storage → Buckets → Create a Bucket**. Keep it **Private**.
+   2. **Application Keys → Add a New Application Key**: access to **All** buckets, type **Read and Write**. The master key doesn't work here. Copy the key at once; it's shown only one time.
+   3. In Vercel → **Settings → Environment Variables** add `B2_ENDPOINT` (on the bucket's page), `B2_BUCKET`, `B2_KEY_ID` and `B2_APPLICATION_KEY`, then redeploy.
+
+   On the first upload InstaDM sets the bucket's rule (CORS) that lets browsers upload, which only a key for all buckets may do. After that you can swap in a key limited to this bucket, with **Allow List All Bucket Names** on.
 2. **Permission:** each account's token needs content publishing (`instagram_business_content_publish`, or `instagram_content_publish` for Facebook-login tokens). Make a new token with it and update it in **Brands**.
 
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.
 
-Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 10 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Free Vercel Blob holds 1 GB.
+Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 10 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Backblaze B2 is free up to 10 GB.
 
 ## YouTube
 
@@ -113,7 +118,7 @@ Dashboard → **Brands → Own Claude → Connect** gives one Claude account one
 
 Claude can also upload a video, or a resource such as a PDF, from the computer it runs on, set the posting times, and read daily results and YouTube numbers. It can make the auto-DM for a post before that post is up; it switches on when the post is published.
 
-To schedule, give Claude a file on your computer or a Google Drive link (shared with **Anyone with the link**), a caption and a time, or say "the next free time". It goes to the brand's Instagram and YouTube unless you name one. Claude is told to show you the brand, time and caption before saving. Uploads and Drive links need Vercel Blob storage (Public access).
+To schedule, give Claude a file on your computer or a Google Drive link (shared with **Anyone with the link**), a caption and a time, or say "the next free time". It goes to the brand's Instagram and YouTube unless you name one. Claude is told to show you the brand, time and caption before saving. Uploads and Drive links need file storage (Backblaze B2). A resource opens through `/files/…` on your site, for anyone with the link.
 
 ## Step 1 — Switch to a Professional account
 Instagram app → Settings → Account type and tools → **Switch to professional account** → choose **Creator** (free, reversible).

@@ -166,7 +166,7 @@ export default function Schedule() {
       {error && <Alert tone="danger" title="Couldn't load your schedule" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {info && !info.uploads && (
         <Alert tone="warning" title="Connect file storage to upload photos and videos">
-          {data.owner ? "In Vercel, open your project, then Storage → Create → Blob. Choose Public access and add the read-write token, then redeploy. Until then you can only post to Instagram, from a direct link to a file. YouTube and Google Drive need it." : "Ask the owner of this InstaDM to connect it. Until then you can only post to Instagram, from a direct link to a file."}
+          {data.owner ? "Make a private Backblaze B2 bucket and a key. In Vercel, add B2_ENDPOINT, B2_BUCKET, B2_KEY_ID and B2_APPLICATION_KEY, then redeploy. Until then you can only post to Instagram, from a direct link to a file. YouTube and Google Drive need it." : "Ask the owner of this InstaDM to connect it. Until then you can only post to Instagram, from a direct link to a file."}
         </Alert>
       )}
       {timerLate && inTab("upcoming").length > 0 && (

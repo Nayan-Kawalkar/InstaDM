@@ -3,6 +3,7 @@
 import { json } from "../lib/auth.js";
 import { checkClaudeKey } from "../lib/claude-key.js";
 import { getAccounts } from "../lib/accounts.js";
+import { addressOf } from "../lib/signin.js";
 import { INSTRUCTIONS, runTool, TOOLS } from "../lib/claude-tools.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -44,7 +45,7 @@ export async function POST(request) {
     case "tools/list":
       return ok({ tools: TOOLS.map(({ run, ...t }) => t) });
     case "tools/call": {
-      const r = await runTool(msg.params?.name, msg.params?.arguments ?? {}, accounts);
+      const r = await runTool(msg.params?.name, msg.params?.arguments ?? {}, accounts, addressOf(new URL(request.url), ""));
       return r ? ok(r) : fail(-32602, `Unknown tool: ${msg.params?.name}`);
     }
     default:

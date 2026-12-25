@@ -28,7 +28,7 @@ http
   .createServer(async (req, res) => {
     const url = new URL(req.url, `http://localhost:${PORT}`);
     try {
-      const api = url.pathname.match(/^\/api\/([a-z0-9-]+)$/);
+      const api = url.pathname.match(/^\/api\/([a-z0-9-]+)$/) ?? (url.pathname.startsWith("/files/") && [, "media"]);
       if (api) {
         const mod = await import(pathToFileURL(path.join(root, "api", api[1] + ".js")).href);
         const handler = mod[req.method];

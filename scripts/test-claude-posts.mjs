@@ -1,22 +1,17 @@
 // Offline test of Claude's scheduling tools, through /api/mcp with real keys: `npm test`
 process.env.VERIFY_TOKEN = "v"; process.env.APP_SECRET = "s"; process.env.DASHBOARD_PASSWORD = "hunter2";
-process.env.IG_USER_ID = "999"; process.env.IG_ACCESS_TOKEN = "IGAA-one"; process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store123_x";
+process.env.IG_USER_ID = "999"; process.env.IG_ACCESS_TOKEN = "IGAA-one";
 process.env.GOOGLE_CLIENT_ID = "a"; process.env.GOOGLE_CLIENT_SECRET = "b"; process.env.STATS_TIMEZONE = "Asia/Kolkata";
 for (const k of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "VERCEL"]) delete process.env[k];
 
 import crypto from "node:crypto";
+import { ADDRESS, b2, fakeB2, HOST, putFile } from "./fake-b2.mjs";
 const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(5000, 7)]);
-let n = 0, copies = [], deleted = [], privateFile = false, blobs = [];
+let privateFile = false; const copies = b2.saved, deleted = b2.deleted;
 globalThis.fetch = async (url, o = {}) => {
-  const u = new URL(url);
+  const u = new URL(url.url ?? url);
+  if (u.host === HOST) return fakeB2(url, o);
   if (u.hostname === "drive.usercontent.google.com") return privateFile ? new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } }) : new Response(mp4, { headers: { "content-type": "application/octet-stream", "content-length": String(mp4.length) } });
-  if (u.hostname === "vercel.com") {
-    if (u.pathname.endsWith("/delete")) { deleted.push(...JSON.parse(o.body).urls); return Response.json({}); }
-    if (!o.method || o.method === "GET") return Response.json({ blobs: blobs.filter((b) => b.pathname.startsWith(u.searchParams.get("prefix"))).map((b) => ({ ...b, size: 2048, uploadedAt: new Date().toISOString() })), hasMore: false });
-    await new Response(o.body).arrayBuffer();
-    const path = u.searchParams.get("pathname").replace(".mp4", `-${++n}.mp4`); copies.push(path);
-    return Response.json({ url: "https://store123.public.blob.vercel-storage.com/" + path, downloadUrl: "x", pathname: path, contentType: "x", contentDisposition: "x", etag: "x" });
-  }
   return Response.json({ error: { message: "not in this test" } }, { status: 500 });
 };
 const store = await import("../lib/store.js"), accounts = await import("../lib/accounts.js");
@@ -76,7 +71,7 @@ const before = deleted.length, made = copies.length;
 const past = await call("schedule_post", { account: AI, files: [link], caption: "Hi", at: later(-5) });
 check("a refused post leaves no post and no stray file", /passed/.test(past.error) && copies.length === made + 1 && deleted.length === before + 1 && (await rows()).length === 2, { past, deleted });
 privateFile = true; const priv = await no({}, /Anyone with the link/); privateFile = false;
-const token = process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_READ_WRITE_TOKEN; const noStore = await no({}, /file storage/); process.env.BLOB_READ_WRITE_TOKEN = token;
+const token = process.env.B2_BUCKET; delete process.env.B2_BUCKET; const noStore = await no({}, /file storage/); process.env.B2_BUCKET = token;
 check("a private Drive file and missing storage are explained", priv && noStore);
 
 // photos, stories, drafts
@@ -109,23 +104,28 @@ const now = await call("publish_post_now", { account: AI, id }); p = await rows(
 check("post now retries only the failed one", now.posting && p.find((x) => x.id === ig.id).status === "published" && Date.parse(p.find((x) => x.id === yt.id).at) <= Date.now(), now);
 
 // files from Claude's computer
-const permission = (r) => { const t = r.run.match(/vercel_blob_client_store123_([\w+/=]+)/)[1], [sig, body] = Buffer.from(t, "base64").toString().split("."); return { valid: sig === crypto.createHmac("sha256", process.env.BLOB_READ_WRITE_TOKEN).update(body).digest("hex"), ...JSON.parse(Buffer.from(body, "base64")) }; };
-const up = await call("upload_file", { account: AI, use: "post", filename: "C:\\Videos\\My \"best\" $(clip).MP4" }), may = permission(up);
-check("an upload permission covers one new file, for an hour", may.valid && /^posts\/999\/[0-9a-f]{18}\/My-best-clip\.mp4$/.test(may.pathname) && !may.allowOverwrite && may.allowedContentTypes.join() === "video/mp4" && may.validUntil <= Date.now() + 3600_000 && up.run.includes(encodeURIComponent(may.pathname)) && !up.run.includes(process.env.BLOB_READ_WRITE_TOKEN), [up, may]);
-const mine = "https://store123.public.blob.vercel-storage.com/" + may.pathname;
+const permission = (r) => { const u = new URL(r.run.match(/"(https:[^"]+)"$/)[1]); return { key: decodeURIComponent(u.pathname.split("/").slice(2).join("/")), signs: u.searchParams.get("X-Amz-SignedHeaders"), life: Number(u.searchParams.get("X-Amz-Expires")) }; };
+const up = await call("upload_file", { account: AI, use: "post", filename: "C:\\Videos\\My \"best\" $(clip).MP4", size_bytes: 5000 }), may = permission(up);
+check("an upload permission covers one file of one type and size, for an hour", /^posts\/999\/[0-9a-f]{18}\/My-best-clip\.mp4$/.test(may.key) && may.signs === "content-length;content-type;host" && may.life === 3600 && up.run.includes('-H "Content-Type: video/mp4"') && !up.run.includes(process.env.B2_APPLICATION_KEY) && up.url === ADDRESS + may.key, [up, may]);
+check("it needs the file's size, and refuses huge ones", (await call("upload_file", { account: AI, use: "post", filename: "a.mp4" })).error && /500 MB/.test((await call("upload_file", { account: AI, use: "post", filename: "a.mp4", size_bytes: 501 * 1024 * 1024 })).error));
+putFile(may.key, mp4, "video/mp4"); const mine = up.url;
 const auto = await call("save_auto_dm", { account: AI, name: "Guide", keywords: ["guide"], links: [{ title: "Guide", url: "https://a.example/g" }] });
 check("an auto-DM can be made before its post, switched off", auto.saved?.enabled === false && /auto_dm_id/.test(auto.note), auto);
 const whole = await call("schedule_post", { account: AI, files: [mine], caption: "Comment GUIDE", at: later(80), auto_dm_id: auto.saved?.id });
 check("an uploaded video goes to both platforms with its auto-DM", Object.keys(whole.saved?.platforms ?? {}).length === 2 && whole.saved.auto_dm_id === auto.saved.id, whole);
-const pdf = permission(await call("upload_file", { account: AI, use: "resource", filename: "Guide.pdf" }));
-blobs = [{ pathname: pdf.pathname, url: "https://store123.public.blob.vercel-storage.com/" + pdf.pathname }];
-await call("save_auto_dm", { account: AI, id: auto.saved.id, links: [{ title: "Guide", url: blobs[0].url }] });
-const res = await call("list_resources", { account: AI }), used = await call("delete_resource", { account: AI, url: blobs[0].url });
-check("a resource is listed with its auto-DM and can't be deleted while used", pdf.pathname.startsWith("resources/999/") && res[0]?.name === "Guide.pdf" && res[0].sent_by.join() === "Guide" && /still sends/.test(used.error), [res, used]);
-check("another brand's Claude can't delete it", (await call("delete_resource", { account: GYM, url: blobs[0].url }, gymKey)).error && (await call("upload_file", { account: AI, use: "post", filename: "a.mp4" }, gymKey)).error);
+const pdfUp = await call("upload_file", { account: AI, use: "resource", filename: "Guide.pdf", size_bytes: 9 }), pdf = permission(pdfUp), pdfLink = pdfUp.url;
+putFile(pdf.key, Buffer.from("%PDF-1.7 "), "application/pdf"); putFile(pdf.key, Buffer.from("%PDF-1.8 "), "application/pdf"); for (const x of ["a", "b"]) putFile("resources/999/000000000000000000/" + x + ".pdf", Buffer.from("x"), "application/pdf");
+const media = await import("../api/media.js"), open = (path) => media.GET(new Request("https://x.example" + path));
+const direct = await open(new URL(pdfLink).pathname), rewritten = await open("/api/media?resource=" + pdf.key.slice(10));
+check("anyone with a resource's link gets the file, before or after Vercel's rewrite", /^https:\/\/[^/]+\/files\/999\/[0-9a-f]{18}\/Guide\.pdf$/.test(pdfLink) && (await (await fakeB2(direct.headers.get("location"))).text()) === "%PDF-1.8 " && rewritten.status === 302, [pdfLink, direct.status, rewritten.status]);
+check("nothing else in the bucket can be opened that way", (await open("/files/" + may.key)).status === 404 && (await open("/files/../" + may.key)).status !== 302 && (await open("/api/media?file=" + may.key)).status === 401);
+await call("save_auto_dm", { account: AI, id: auto.saved.id, links: [{ title: "Guide", url: pdfLink }] });
+const res = await call("list_resources", { account: AI }), used = await call("delete_resource", { account: AI, url: pdfLink });
+check("a resource is listed with its auto-DM and can't be deleted while used", pdf.key.startsWith("resources/999/") && res.length === 3 && res.find((f) => f.url === pdfLink)?.sent_by.join() === "Guide" && /still sends/.test(used.error), [res, used]);
+check("another brand's Claude can't delete it", (await call("delete_resource", { account: GYM, url: pdfLink }, gymKey)).error && (await call("upload_file", { account: AI, use: "post", filename: "a.mp4", size_bytes: 9 }, gymKey)).error);
 await call("save_auto_dm", { account: AI, id: auto.saved.id, links: [{ url: "https://a.example/g" }] });
-check("once unused it can be deleted", (await call("delete_resource", { account: AI, url: blobs[0].url })).deleted === "Guide.pdf" && deleted.includes(blobs[0].url));
-check("web pages, scripts and nameless files are refused", (await Promise.all(["x.html", "x.svg", "x.exe", "x.constructor", "x"].map((filename) => call("upload_file", { account: AI, use: "resource", filename })))).every((r) => /ending in/.test(r.error)));
+check("once unused it can be deleted", (await call("delete_resource", { account: AI, url: pdfLink })).deleted === "Guide.pdf" && deleted.includes(pdf.key) && !b2.versions.some((v) => v.key === pdf.key));
+check("web pages, scripts and nameless files are refused", (await Promise.all(["x.html", "x.svg", "x.exe", "x.constructor", "x"].map((filename) => call("upload_file", { account: AI, use: "resource", filename, size_bytes: 9 })))).every((r) => /ending in/.test(r.error)));
 
 // settings and numbers
 const set = await call("change_settings", { account: AI, posting_times: ["18:00", "08:15"] });

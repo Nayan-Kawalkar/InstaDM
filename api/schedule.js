@@ -2,7 +2,8 @@
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
 import { matchAccount } from "../lib/accounts.js";
-import { deleteFiles, deletePost, forEach, lastTick, publishNow, savePosts, swapTimes, uploadsReady } from "../lib/posts.js";
+import { deleteFiles, deletePost, forEach, lastTick, publishNow, savePosts, swapTimes } from "../lib/posts.js";
+import { uploadsReady } from "../lib/files.js";
 import { getPosts, storageConfigured } from "../lib/store.js";
 import { getChannel, youtubeReady } from "../lib/youtube.js";
 

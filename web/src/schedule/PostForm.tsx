@@ -196,7 +196,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, slots, onConne
               </div>
               {skipped ? <p className="text-sm text-fg-2">{skipped}</p>
                 : !start.done.includes("youtube") && (!channel ? <p className="flex flex-wrap items-center gap-2 text-sm text-fg-2">Connect your channel to post to both at once. <Button size="xs" variant="secondary" onPress={onConnect}>Connect YouTube</Button></p>
-                  : !uploads && <p className="text-sm text-fg-2">YouTube needs file storage. {data.owner ? "Connect Blob storage in Vercel, then you can post to both at once." : "Ask the owner of this InstaDM to connect it."}</p>)}
+                  : !uploads && <p className="text-sm text-fg-2">YouTube needs file storage. {data.owner ? "Connect Backblaze B2 in Vercel, then you can post to both at once." : "Ask the owner of this InstaDM to connect it."}</p>)}
               {want.instagram && !data.account.ok && <Alert tone="warning" title="Instagram isn't connected">{hasInstagram ? "The Instagram post will fail unless you update the token in Brands before it's due." : "Connect it to this brand in Brands, or switch Instagram off."}</Alert>}
             </section>
             {want.instagram && <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />}

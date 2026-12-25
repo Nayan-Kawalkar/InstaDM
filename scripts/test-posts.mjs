@@ -1,7 +1,7 @@
 // Offline test of scheduled posts, with Instagram and the storage mocked: `npm test`
 process.env.VERIFY_TOKEN = "v"; process.env.APP_SECRET = "s"; process.env.DASHBOARD_PASSWORD = "hunter2";
 process.env.IG_USER_ID = "999"; process.env.IG_ACCESS_TOKEN = "IGAA-one";
-delete process.env.KV_REST_API_URL; delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.BLOB_READ_WRITE_TOKEN; delete process.env.VERCEL;
+delete process.env.KV_REST_API_URL; delete process.env.UPSTASH_REDIS_REST_URL; delete process.env.VERCEL;
 
 // ---- a pretend clock, so waiting takes no time ----
 let clock = Date.parse("2030-01-01T10:00:00Z");
@@ -191,25 +191,38 @@ check("if one can't move, neither does", swapped.error && (await atOf(postOne.id
 check("no trading with a draft, a gone post, itself or the same time", (await Promise.all([posts.swapTimes(A, [postOne.id], [idea.id]), posts.swapTimes(A, [postOne.id], ["gone"]), posts.swapTimes(A, [postOne.id], [postOne.id]), posts.swapTimes(A, [postTwo.id], [postThree.id]), posts.swapTimes(A, [], [postOne.id])])).every((x) => x.error) && (await atOf(postOne.id)) === postOne.at);
 check("another account's posts can't be traded", (await ask({ account: "999", action: "swap", first: [postOne.id], second: [postTwo.id] })).status === 404 && (await ask({ account: "5551", action: "swap", first: [postOne.id], second: [postTwo.id] })).status === 404 && (await atOf(postOne.id)) === postOne.at);
 for (const x of [postOne, postTwo, postThree, idea]) await posts.deletePost(A, x.id);
-process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store123_secret";
-const upload = (pathname, acct) => up.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie }, body: JSON.stringify({ type: "blob.generate-client-token", payload: { pathname, clientPayload: acct, multipart: false } }) })).then((x) => x.status);
-check("uploads only go to the account's own folder", (await upload("posts/5551/a.mp4", "5551")) === 200 && (await upload("posts/999/a.mp4", "5551")) === 400 && (await upload("posts/999/a.mp4", "999")) === 400 && (await upload("posts/5551/../999/a.mp4", "5551")) === 400);
+const { ADDRESS, b2, fakeB2, HOST, putFile } = await import("./fake-b2.mjs"), beforeB2 = globalThis.fetch;
+globalThis.fetch = async (url, o) => (new URL(url.url ?? url).host === HOST ? fakeB2(url, o) : beforeB2(url, o));
+const upload = async (account, contentType = "video/mp4", size = 5000) => { const x = await up.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie }, body: JSON.stringify({ account, contentType, size }) })); return { status: x.status, ...(await x.json()) }; };
+b2.denyCors = true; const denied = await upload("5551"); b2.denyCors = false;
+check("a limited key still gets its upload, with a hint in case it fails", denied.status === 200 && /all buckets/.test(denied.hint), denied);
+b2.cors = '<CORSConfiguration><CORSRule><ID>mine</ID><AllowedMethod>GET</AllowedMethod><AllowedOrigin>https://a.example</AllowedOrigin></CORSRule></CORSConfiguration>';
+const given = await upload("5551"); await upload("5551");
+check("browser uploads are switched on once, keeping the bucket's other rules", !given.hint && b2.corsSet === 1 && /<ID>mine<\/ID>/.test(b2.cors) && /<AllowedMethod>PUT</.test(b2.cors), b2.cors);
+const may = new URL(given.put);
+check("an upload permission covers one file, type and size, in the account's own folder", given.url.startsWith(ADDRESS + "posts/5551/") && /\/[0-9a-f]{18}\/video\.mp4$/.test(given.url) && may.searchParams.get("X-Amz-SignedHeaders") === "content-length;content-type;host" && !given.put.includes("b2-secret"));
+check("other accounts, file types and huge files are refused", (await upload("999")).status === 404 && (await upload("5551", "text/html")).status === 400 && (await upload("5551", "video/mp4", 501 * 1024 * 1024)).status === 400 && (await upload("5551", "video/mp4", null)).status === 400);
+const files = await import("../lib/files.js"), media = await import("../api/media.js"), look = (key, c = cookie) => media.GET(new Request("http://x/api/media?file=" + encodeURIComponent(key), { headers: { cookie: c } })).then((x) => x.status);
+check("only the account's own people can look at a waiting file", (await look("posts/5551/a/v.mp4")) === 302 && (await look("posts/999/a/v.mp4")) === 404 && (await look("posts/5551/../999/v.mp4")) === 404 && (await look("posts/5551/a/v.mp4", "")) === 401);
+check("only the account's own files are signed", (await files.openLink(ADDRESS + "posts/5551/a/v.mp4", "5551")).includes("X-Amz-Signature") && !(await files.openLink(ADDRESS + "posts/999/a/v.mp4", "5551")).includes("X-Amz") && (await files.openLink("https://example.com/v.mp4", "5551")) === "https://example.com/v.mp4");
+const old = Date.now() - 25 * 3600_000;
+putFile("posts/5551/x/old.mp4", Buffer.from("1"), "video/mp4", old); putFile("posts/5551/x/used.mp4", Buffer.from("1"), "video/mp4", old); putFile("posts/5551/x/new.mp4", Buffer.from("1"), "video/mp4"); putFile("posts/gone/x/old.mp4", Buffer.from("1"), "video/mp4", old); putFile("resources/5551/x/old.pdf", Buffer.from("1"), "application/pdf", old);
+await store.putPost("5551", { id: "keeps", kind: "post", status: "draft", files: [{ url: ADDRESS + "posts/5551/x/used.mp4", type: "video" }], caption: "", at: null });
+await posts.tick(Date.now() + 86400_000 * 0); let left = [...b2.files.keys()];
+if (left.length === 5) { await posts.tick(Date.now() + 86400_000); left = [...b2.files.keys()]; } // today's clean-up already ran
+check("the daily clean-up removes only old, unused uploads", !left.includes("posts/5551/x/old.mp4") && ["posts/5551/x/used.mp4", "posts/gone/x/old.mp4", "resources/5551/x/old.pdf"].every((k) => left.includes(k)), left);
+await store.removePost("5551", "keeps"); b2.files.clear(); b2.versions = [];
 
 // ---- Google Drive links ----
 const { driveDownload } = await import("../lib/drive.js"), imp = up;
 const ID = "1AbCdEfGhIjKlMnOp_-9";
 check("every kind of Drive link is understood", [`https://drive.google.com/file/d/${ID}/view?usp=sharing`, `https://drive.google.com/open?id=${ID}`, `https://drive.google.com/uc?export=download&id=${ID}`, `https://drive.google.com/file/u/1/d/${ID}/edit`].every((l) => driveDownload(l)?.includes("id=" + ID)) && !driveDownload(`https://drive.google.com/drive/folders/${ID}`) && driveDownload(`https://drive.google.com/file/d/${ID}/view?resourcekey=0-ab`).includes("resourcekey=0-ab"));
 check("a raw Drive link can't be scheduled", /Google Drive/.test(err({ files: [{ url: `https://drive.google.com/file/d/${ID}/view`, type: "video" }] })));
-let drive, stored = [];
+let drive; const stored = () => [...b2.files].map(([path, f]) => ({ path, ...f }));
 const igFetch = globalThis.fetch;
 globalThis.fetch = async (url, o = {}) => {
-  const u = String(url);
+  const u = String(url.url ?? url);
   if (u.startsWith("https://drive.usercontent.google.com/")) return drive();
-  if (u.startsWith("https://vercel.com/api/blob")) {
-    const bytes = Buffer.from(await new Response(o.body).arrayBuffer()), path = new URL(u).searchParams.get("pathname");
-    stored.push({ path, bytes, headers: new Headers(o.headers) });
-    return Response.json({ url: "https://store123.public.blob.vercel-storage.com/" + path, downloadUrl: "x", pathname: path, contentType: "x", contentDisposition: "x", etag: "x" });
-  }
   return igFetch(url, o);
 };
 const fileOf = (brand, n = 5000) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftyp" + brand), Buffer.alloc(n, 7)]);
@@ -218,10 +231,14 @@ const page = (text, status = 200) => () => new Response(`<html>${text}</html>`, 
 const add = async (o = {}, c = cookie) => { const x = await imp.POST(new Request("http://x/api/upload", { method: "POST", headers: { cookie: c }, body: JSON.stringify({ account: "5551", url: `https://drive.google.com/file/d/${ID}/view?usp=sharing`, ...o }) })); return { status: x.status, ...(await x.json()) }; };
 const mp4 = fileOf("isom"); drive = serve(mp4);
 let got = await add();
-check("a Drive video is copied whole, into the account's own folder", got.status === 200 && got.file.type === "video" && stored[0].path === "posts/5551/video.mp4" && stored[0].bytes.equals(mp4) && stored[0].headers.get("x-content-type") === "video/mp4");
+check("a Drive video is copied whole, into the account's own folder", got.status === 200 && got.file.type === "video" && /^posts\/5551\/[0-9a-f]{18}\/video\.mp4$/.test(stored()[0].path) && got.file.url === ADDRESS + stored()[0].path && stored()[0].bytes.equals(mp4) && stored()[0].type === "video/mp4");
 drive = serve(fileOf("qt  ")); const mov = await add(); drive = serve(Buffer.concat([Buffer.from([255, 216, 255, 224]), Buffer.alloc(99)])); const jpg = await add();
-check("MOV videos and JPG photos too", mov.file?.type === "video" && /mov$/.test(stored[1].path) && jpg.file?.type === "image");
-stored = [];
+check("MOV videos and JPG photos too", mov.file?.type === "video" && /mov$/.test(stored()[1].path) && jpg.file?.type === "image");
+const big = fileOf("isom", 23 * 1024 * 1024); drive = serve(big); const inParts = await add();
+check("a big video is copied in parts, and arrives whole", inParts.file && [...b2.parts.values()].at(-1).parts.length === 3 && b2.files.get(files.keyOf(inParts.file.url)).bytes.equals(big));
+drive = serve(big, { "content-length": String(big.length + 9) }); const cut = await add();
+check("a big copy that breaks off leaves nothing behind", /stopped sending/.test(cut.error) && b2.aborted === 1 && b2.files.size === 4, [cut, b2.aborted, b2.files.size]);
+b2.files.clear();
 const bad4 = [];
 drive = page("Sign in"); bad4.push([await add(), /Anyone with the link/]);
 drive = page("", 404); bad4.push([await add(), /Anyone with the link/]);
@@ -231,13 +248,13 @@ drive = serve(Buffer.from("just some text here")); bad4.push([await add(), /isn'
 drive = serve(mp4, { "content-length": String(301 * 1024 * 1024) }); bad4.push([await add(), /over 300 MB/]);
 drive = serve(mp4, { "content-length": String(101 * 1024 * 1024) }); bad4.push([await add({ use: "story" }), /over 100 MB/]);
 bad4.push([await add({ url: "https://example.com/v.mp4" }), /isn't a Google Drive/], [await add({ url: "https://drive.google.com/drive/folders/" + ID }), /one file/]);
-check("private, blocked, wrong or huge files are refused with a reason", bad4.every(([x, re]) => x.status === 400 && re.test(x.error)) && !stored.length);
+check("private, blocked, wrong or huge files are refused with a reason", bad4.every(([x, re]) => x.status === 400 && re.test(x.error)) && !stored().length);
 drive = serve(mp4, { "content-length": "9000" }); got = await add();
 check("a cut-off download isn't used", /stopped sending/.test(got.error) && !got.file);
 drive = serve(mp4);
 check("Drive copying is locked to the account", (await add({}, "")).status === 401 && (await add({ account: "999" })).status === 404);
-delete process.env.BLOB_READ_WRITE_TOKEN;
-check("without file storage it says what to do", /Vercel Blob/.test((await add()).error));
+delete process.env.B2_BUCKET;
+check("without file storage it says what to do", /B2_ENDPOINT/.test((await add()).error));
 
 const { readdirSync, readFileSync } = await import("node:fs"), root = new URL("../", import.meta.url);
 const functions = readdirSync(new URL("api", root)), set = Object.keys(JSON.parse(readFileSync(new URL("vercel.json", root))).functions);

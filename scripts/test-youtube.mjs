@@ -1,7 +1,8 @@
 // Offline test of YouTube sign-in and uploads, with Google mocked: `npm test`
-Object.assign(process.env, { VERIFY_TOKEN: "v", APP_SECRET: "s", DASHBOARD_PASSWORD: "hunter2", IG_USER_ID: "999", IG_ACCESS_TOKEN: "IGAA-one", BLOB_READ_WRITE_TOKEN: "vercel_blob_rw_store123_x", GOOGLE_CLIENT_ID: "cid", GOOGLE_CLIENT_SECRET: "csecret" });
+Object.assign(process.env, { VERIFY_TOKEN: "v", APP_SECRET: "s", DASHBOARD_PASSWORD: "hunter2", IG_USER_ID: "999", IG_ACCESS_TOKEN: "IGAA-one", GOOGLE_CLIENT_ID: "cid", GOOGLE_CLIENT_SECRET: "csecret" });
 for (const k of ["KV_REST_API_URL", "UPSTASH_REDIS_REST_URL", "VERCEL"]) delete process.env[k];
 
+const { ADDRESS, b2, fakeB2, HOST, putFile } = await import("./fake-b2.mjs");
 let clock = Date.parse("2030-01-01T10:00:00Z");
 const RealDate = Date;
 globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } };
@@ -26,7 +27,7 @@ reset();
 const J = (d, s = 200, headers = {}) => new Response(JSON.stringify(d), { status: s, headers });
 const yerr = (reason, s) => J({ error: { message: reason, errors: [{ reason }] } }, s);
 globalThis.fetch = async (url, o = {}) => {
-  const u = new URL(url), h = new Headers(o.headers);
+  const u = new URL(url.url ?? url), h = new Headers(o.headers);
   if (u.host === "oauth2.googleapis.com") {
     const b = new URLSearchParams(String(o.body));
     if (u.pathname === "/revoke") { g.revoked++; return J({}); }
@@ -61,11 +62,15 @@ globalThis.fetch = async (url, o = {}) => {
     const no = m && g.put?.(s); if (no) return no;
     return done ? J(s.video) : new Response(null, { status: 308, headers: s.got ? { range: `bytes=0-${s.got - 1}` } : {} });
   }
-  if (u.host.endsWith("blob.vercel-storage.com")) {
-    if (o.method === "HEAD") return new Response(null, { headers: { "content-length": String(FILE.length) } });
-    const [, a, b] = h.get("range").match(/(\d+)-(\d+)/).map(Number); return new Response(FILE.subarray(a, b + 1), { status: 206 });
+  if (u.host === HOST) {
+    // Every video is there, however often a test deletes it.
+    const key = u.searchParams.get("prefix") ?? u.pathname.split("/").slice(2).join("/"), was = b2.deleted.length;
+    if (key.endsWith(".mp4") && u.searchParams.get("x-id") !== "DeleteObject" && !b2.files.has(key)) putFile(key, FILE, "video/mp4");
+    const r = await fakeB2(url, o);
+    g.deleted += b2.deleted.length - was;
+    return r;
   }
-  if (u.host === "vercel.com") { if (u.pathname.endsWith("/delete")) { g.deleted++; return J({}); } return J({ blobs: [], hasMore: false }); }
+  if (u.pathname.endsWith("/media")) g.igFile = String(o.body);
   if (u.pathname.endsWith("/media_publish")) { g.igPublished++; return J({ id: "ig1" }); }
   return J({ id: "c1", status_code: "FINISHED", permalink: "https://www.instagram.com/p/x" });
 };
@@ -103,7 +108,7 @@ check("the token is encrypted and never sent to the browser", !seen.includes("se
 clock += 11 * MIN; check("an old sign-in link stops working", (await back(s)).includes("expired"));
 
 // ---- scheduling ----
-const file = [{ url: "https://store123.public.blob.vercel-storage.com/posts/999/video-abc.mp4", type: "video" }];
+const file = [{ url: ADDRESS + "posts/999/video-abc.mp4", type: "video" }];
 const inMin = (m) => new Date(clock + m * MIN).toISOString();
 const video = (o = {}) => ({ platform: "youtube", files: file, title: "My video", caption: "About it", at: inMin(120), ...o });
 const errors = [video({ title: "" }), video({ title: "x".repeat(101) }), video({ title: "a <b>" }), video({ files: [...file, ...file] }), video({ files: [{ url: file[0].url, type: "image" }] }), video({ caption: "é".repeat(2501) })].map((p) => posts.checkPost(p).error);
@@ -155,6 +160,7 @@ clock += 31 * MIN; await posts.tick(); await advanceTo(clock + 5 * MIN);
 check("YouTube first, and the file is kept for Instagram", okBoth.posts.length === n + 2 && !("session" in okBoth.posts[0]) && g.videos.length === 1 && !g.igPublished && g.deleted === 0);
 await posts.tick(); await advanceTo(clock + 30 * MIN);
 check("then Instagram, and then the file is deleted", g.igPublished === 1 && g.deleted === 1);
+check("Instagram gets a temporary link to the private file", /X-Amz-Signature/.test(decodeURIComponent(g.igFile)) && /X-Amz-Expires=21600/.test(decodeURIComponent(g.igFile)), g.igFile);
 
 const halves = async () => { const l = await store.getPosts("999"), group = l[l.length - 1] && l.find((x) => x.group === gid) && gid; return l.filter((x) => x.group === group && group); };
 const gid = okBoth.posts.find((x) => x.group)?.group;
