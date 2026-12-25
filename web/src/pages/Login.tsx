@@ -39,6 +39,7 @@ export function Login({ passwordSet, onDone }: { passwordSet: boolean; onDone: (
             In Vercel, open Settings → Environment Variables, add DASHBOARD_PASSWORD, then redeploy.
           </Alert>
         )}
+        <a href="/privacy.html" className="w-fit text-fg-2 underline underline-offset-4 hover:text-fg">Privacy policy</a>
       </form>
       <div aria-hidden className="m-2 hidden flex-col justify-center gap-3 rounded-xl bg-accent px-[12%] text-lg text-white lg:flex">
         <p className="w-fit rounded-2xl rounded-bl-md bg-white/15 px-4 py-2.5">link please 🙏</p>
