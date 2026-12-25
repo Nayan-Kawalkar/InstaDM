@@ -66,6 +66,10 @@ export type Flow = "followers" | "button" | "instant";
 export const flowOf = (d: Automation): Flow => (d.requireFollow ? "followers" : d.opener.enabled ? "button" : "instant");
 export const withFlow = (d: Automation, flow: Flow): Automation => ({ ...d, requireFollow: flow === "followers", opener: { ...d.opener, enabled: flow !== "instant" } });
 
+/** Keywords with the comma-separated ones in `text` added. */
+export const wordsIn = (keywords: string[], text: string) => [...new Set([...keywords, ...text.split(",").map((w) => w.trim().toLowerCase()).filter(Boolean)])];
+export const withWords = (d: Automation, text: string): Automation => ({ ...d, trigger: { ...d.trigger, keywords: wordsIn(d.trigger.keywords, text) } });
+
 export const blankAutomation = (reel?: Media): Automation => ({
   id: null,
   name: reel ? captionShort(reel, 36) : "",

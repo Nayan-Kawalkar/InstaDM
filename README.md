@@ -35,7 +35,7 @@ insta-comment-bot/
 
 Open your Vercel URL (e.g. `https://instadm-psi.vercel.app`) and log in to manage everything without touching code:
 
-- **Schedule**: plan a post once and it goes out on Instagram and YouTube. The week board shows what goes out at each of your posting times (change them with **Posting times**). Click a free slot to fill it, or drag a post to another time.
+- **Schedule**: plan a post once and it goes out on Instagram and YouTube. The week board shows what goes out at each of your posting times (change them with **Posting times**). Scroll sideways for more days. Click a free slot to fill it, or drag a post to another time.
 - **Instagram**: your reels and posts with views, likes, comments, shares and saves, what goes out next, and an auto-DM button on each. Posts without an auto-DM are left alone.
 - **YouTube**: your channel's videos with views, likes and comments, and whether each is public, scheduled or private.
 - **Automations**: per reel or for all posts (with exclusions), keywords or any comment, random public replies, opening DM + button, followers-only gate, and up to 10 resources sent as link buttons or text. Live phone preview while editing.
@@ -82,7 +82,7 @@ The account in `IG_USER_ID` / `IG_ACCESS_TOKEN` is always included as a brand. P
 
 ## Scheduled posts
 
-Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), several files (carousel) or a story, write the caption, choose a time, and it's posted for you. You can link an auto-DM: it's added to the new post and switched on when the post goes out.
+Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), several files (carousel) or a story, write the caption, choose a time, and it's posted for you. You can set up an auto-DM right there, or pick one you have: it's added to the new post and switched on when the post goes out. The preview shows how it will look as a reel, post, story, Short or video.
 
 Set up once:
 
@@ -96,11 +96,11 @@ Set up once:
 
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.
 
-Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 10 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Backblaze B2 is free up to 10 GB.
+Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 20 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Backblaze B2 is free up to 10 GB.
 
 ## YouTube
 
-A new post goes to Instagram and YouTube unless you switch one off. The YouTube title comes from the caption's first line, and you can change it. Photos, carousels and stories go to Instagram only. Both show as one post, but each goes out on its own: if one fails, **Try again** sends only that one. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each brand has its own channel.
+A new post goes to Instagram and YouTube unless you switch one off. The YouTube title comes from the caption's first line, and you can change it. YouTube can have its own description too, because auto-DMs only work on Instagram. Photos, carousels and stories go to Instagram only. The AI label goes to both platforms. Both show as one post, but each goes out on its own: if one fails, **Try again** sends only that one. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each brand has its own channel.
 
 Set up once:
 

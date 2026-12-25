@@ -56,7 +56,7 @@ export function Textarea({ placeholder, rows = 3, showCount, ...props }: FieldPr
     el.style.height = `${el.scrollHeight}px`;
   }, [value]);
   return (
-    <Field {...props} hint={showCount && maxLength ? `${value.length.toLocaleString()} of ${maxLength.toLocaleString()} characters` : props.hint}>
+    <Field {...props} hint={showCount && maxLength ? `${value.length.toLocaleString()} of ${maxLength.toLocaleString()} characters${props.hint ? `, ${props.hint}` : ""}` : props.hint}>
       <TextArea ref={box} rows={rows} placeholder={placeholder} className={cx(boxClass, "max-h-96 resize-none px-3 py-2")} />
     </Field>
   );

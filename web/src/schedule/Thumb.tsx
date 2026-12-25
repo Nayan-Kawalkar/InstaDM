@@ -2,7 +2,7 @@ import { RiImageLine, RiVideoLine } from "@remixicon/react";
 import type { PostFile } from "./types";
 
 /** Our stored files are private: the site opens them for signed-in people. */
-const viewable = (url: string) => url.replace(/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com\/[^/]+\/(posts\/.+)$/, (_, key: string) => `/api/media?file=${encodeURIComponent(decodeURIComponent(key))}`);
+export const viewable = (url: string) => url.replace(/^https:\/\/s3\.[a-z0-9-]+\.backblazeb2\.com\/[^/]+\/(posts\/.+)$/, (_, key: string) => `/api/media?file=${encodeURIComponent(decodeURIComponent(key))}`);
 
 /** A photo, or a video's first frame. */
 export function Thumb({ file, className, controls = false }: { file?: PostFile; className: string; controls?: boolean }) {

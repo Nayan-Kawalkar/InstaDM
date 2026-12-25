@@ -90,6 +90,19 @@ const solo = await call("schedule_post", { account: AI, id: "solo", caption: "So
 const kept = await store.getPost("999", "solo");
 check("a dashboard post keeps its id and settings", solo.saved?.id === "solo" && kept.caption === "Solo 2" && kept.shareToFeed === false, solo);
 
+// titles and descriptions
+const long = "एआय ऑटोमेशन वापरून तुमचा व्यवसाय कसा वाढवायचा ते आज आपण अगदी सोप्या भाषेत आणि उदाहरणांसह शिकणार आहोत मित्रांनो नक्की पहा";
+const t1 = await call("schedule_post", { account: AI, files: [link], caption: long + " #मराठी #व्यवसाय\nComment LINK", youtube_description: "Links are below", at: later(90) }), title1 = t1.saved?.youtube_title ?? "";
+check("a long Marathi title ends at a whole word, without hashtags", title1.length > 60 && title1.length <= 100 && !title1.includes("#") && long.startsWith(title1 + " "), title1);
+check("YouTube can have its own description", t1.saved?.youtube_description === "Links are below" && t1.saved.caption.includes("Comment LINK"), t1);
+const t2 = await call("schedule_post", { account: AI, id: t1.saved?.id, caption: "Short one #new" });
+check("a new caption gives a new title, but keeps the own description", t2.saved?.youtube_title === "Short one" && t2.saved.youtube_description === "Links are below", t2);
+await call("schedule_post", { account: AI, id: t1.saved?.id, youtube_title: "My title" }); const t3 = await call("schedule_post", { account: AI, id: t1.saved?.id, caption: "Other", ai_content: true });
+check("a title someone wrote stays, and the AI label is on both", t3.saved?.youtube_title === "My title" && t3.saved.ai_content === true && (await rows()).filter((x) => x.group === t1.saved.id).every((x) => x.aiContent), t3);
+const ghost = await call("schedule_post", { account: AI, files: [ADDRESS + "posts/999/000000000000000000/never.mp4"], caption: "x", at: later(91) });
+check("a file that was never uploaded can't be scheduled", /isn't in storage/.test(ghost.error), ghost);
+await call("delete_post", { account: AI, id: t1.saved?.id });
+
 // after posting
 const [ig, yt] = ["instagram", "youtube"].map((x) => (p = p.find ? p : []).find((q) => q.platform === x));
 await store.putPost("999", { ...ig, status: "published", publishedAt: new Date().toISOString(), permalink: "https://www.instagram.com/p/x" });

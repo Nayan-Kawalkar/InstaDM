@@ -111,8 +111,8 @@ clock += 11 * MIN; check("an old sign-in link stops working", (await back(s)).in
 const file = [{ url: ADDRESS + "posts/999/video-abc.mp4", type: "video" }];
 const inMin = (m) => new Date(clock + m * MIN).toISOString();
 const video = (o = {}) => ({ platform: "youtube", files: file, title: "My video", caption: "About it", at: inMin(120), ...o });
-const errors = [video({ title: "" }), video({ title: "x".repeat(101) }), video({ title: "a <b>" }), video({ files: [...file, ...file] }), video({ files: [{ url: file[0].url, type: "image" }] }), video({ caption: "é".repeat(2501) })].map((p) => posts.checkPost(p).error);
-check("bad YouTube posts are refused", errors.every(Boolean) && !posts.checkPost(video({ caption: "x".repeat(4000) })).error);
+const errors = [video({ title: "" }), video({ title: "x".repeat(101) }), video({ title: "a <b>" }), video({ files: [...file, ...file] }), video({ files: [{ url: file[0].url, type: "image" }] }), video({ caption: "é".repeat(5001) })].map((p) => posts.checkPost(p).error);
+check("bad YouTube posts are refused", errors.every(Boolean) && !posts.checkPost(video({ caption: "म".repeat(5000) })).error);
 check("only files from this account's own folder are read", /upload the video/.test((await posts.savePost(A, video({ files: [{ url: "https://example.com/v.mp4", type: "video" }] }))).error) && /upload the video/.test((await posts.savePost(A, video({ files: [{ url: file[0].url.replace("999", "5551"), type: "video" }] }))).error));
 const B = (await getAccounts()).find((a) => a.id === "5551");
 check("needs a connected channel", /Connect a YouTube/.test((await posts.savePost(B, video({ files: [{ url: file[0].url.replace("999", "5551"), type: "video" }] }))).error));

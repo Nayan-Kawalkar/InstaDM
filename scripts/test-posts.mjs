@@ -34,6 +34,7 @@ globalThis.fetch = async (url, o = {}) => {
   const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s });
   ig.calls.push({ path: u.pathname, body, token: o.headers.Authorization, at: clock });
   if (id === "me") return json({ user_id: "5551", username: "second" });
+  if (id === "media" && !body) return json({ data: ig.feed ?? [] });
   if (id === "media") {
     const no = ig.create?.(body); if (no) return no;
     const c = "c" + ++ig.n; ig.containers.set(c, { body, polls: ig.polls, status: "IN_PROGRESS" }); return json({ id: c });
@@ -65,7 +66,11 @@ const get = async (id, a = A) => store.getPost(a.id, id);
 
 // ---- checks ----
 const err = (p) => posts.checkPost({ files: photo, at: inMin(10), ...p }).error;
-check("bad posts are refused", err({ files: [] }) && err({ at: inMin(-10) }) && err({ at: "x" }) && err({ files: [{ url: "http://x.com/a.jpg" }] }) && err({ files: [{ url: "https://localhost/a.jpg" }] }) && err({ caption: "x".repeat(2201) }) && err({ caption: "#a ".repeat(31) }) && err({ kind: "story", files: [...photo, ...photo] }) && err({ files: Array(11).fill(photo[0]) }));
+check("bad posts are refused", err({ files: [] }) && err({ at: inMin(-10) }) && err({ at: "x" }) && err({ files: [{ url: "http://x.com/a.jpg" }] }) && err({ files: [{ url: "https://localhost/a.jpg" }] }) && err({ caption: "x".repeat(2201) }) && err({ caption: "#a ".repeat(31) }) && err({ kind: "story", files: [...photo, ...photo] }) && err({ files: Array(21).fill(photo[0]) }));
+const reelOf = (o) => err({ files: [{ ...video[0], ...o }] }), storyOf = (o) => err({ kind: "story", files: [{ ...video[0], ...o }] }), MiB = 1024 * 1024;
+check("a video too long or big for where it goes is refused before posting", /60 seconds.*2:05/.test(storyOf({ seconds: 125 })) && /15 minutes/.test(reelOf({ seconds: 1000 })) && /3 seconds/.test(reelOf({ seconds: 2 })) && /300 MB.*400/.test(reelOf({ size: 400 * MiB })) && /100 MB/.test(storyOf({ size: 101 * MiB })) && !reelOf({ seconds: 125, size: 200 * MiB, width: 1080, height: 1920 }) && !storyOf({ seconds: 60 }));
+check("a photo of the wrong shape is refused, but fine as a story", /too tall/.test(err({ files: [{ ...photo[0], width: 1080, height: 1920 }] })) && !err({ files: [{ ...photo[0], width: 1080, height: 1350 }] }) && !err({ kind: "story", files: [{ ...photo[0], width: 1080, height: 1920 }] }));
+check("Hindi and Marathi hashtags are counted", /30 hashtags/.test(err({ caption: "#मराठी ".repeat(31) })) && !err({ caption: "#मराठी ".repeat(30) }));
 check("a draft may be unfinished", !posts.checkPost({ draft: true }).error && !err({}));
 
 // ---- on time ----
@@ -140,6 +145,13 @@ reset(); let lost = true;
 ig.publish = (c) => { if (lost) { lost = false; c.status = "PUBLISHED"; ig.published.push(c.body); throw new TypeError("connection lost"); } };
 r = await posts.savePost(A, { files: photo, at: inMin(1) }); await advanceTo(clock + 30 * MIN);
 check("posted but the answer got lost: not posted twice", ig.published.length === 1 && (await get(r.post.id)).status === "published");
+reset(); lost = true;
+const dm = (await store.upsertAutomation("999", { ...(await store.getAutomations("999"))[0], id: undefined, name: "Late one", scope: "media", mediaIds: [], enabled: false }));
+ig.publish = (c) => { if (lost) { lost = false; c.status = "PUBLISHED"; ig.published.push(c.body); ig.feed = [{ id: "m77", caption: "Find me ", timestamp: new Date(clock).toISOString() }, { id: "m1", caption: "Find me", timestamp: new Date(clock - 9e9).toISOString() }]; throw new TypeError("connection lost"); } };
+r = await posts.savePost(A, { files: video, caption: "Find me", at: inMin(1), aiContent: true, automationId: dm.id }); await advanceTo(clock + 30 * MIN); p = await get(r.post.id);
+const late = (await store.getAutomations("999")).find((x) => x.id === dm.id);
+check("then it's found again, so its link and auto-DM are right", p.mediaId === "m77" && /m77/.test(p.permalink) && late.enabled && late.mediaIds.join() === "m77", [p, late]);
+check("Instagram is told about AI content, only when it's ticked", ig.published[0].is_ai_generated === true && !("is_ai_generated" in (ig.calls.find((c) => c.body?.caption === "Hello")?.body ?? {})));
 reset(); ig.publish = () => { throw new TypeError("connection lost"); };
 r = await posts.savePost(A, { files: photo, at: inMin(1) }); await advanceTo(clock + 60 * MIN);
 check("never confirmed: warns before trying again", (await get(r.post.id)).status === "failed" && /Check your profile/.test((await get(r.post.id)).error));

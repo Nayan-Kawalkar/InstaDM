@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { RiAddLine, RiCheckLine, RiCloseLine, RiDeleteBinLine } from "@remixicon/react";
+import { RiCheckLine, RiCloseLine, RiDeleteBinLine } from "@remixicon/react";
+import { Keywords, Links } from "./AutoDmFields";
 import { Cover } from "./common";
 import { Preview } from "./Preview";
-import { LIMIT, captionShort, flowOf, forSaving, validate, withFlow, type Flow } from "../lib";
+import { LIMIT, captionShort, flowOf, forSaving, validate, withFlow, withWords, type Flow } from "../lib";
 import { useStore, type Draft } from "../store";
-import type { Automation, Resource } from "../types";
-import { Alert, Button, Checkbox, Disclosure, Input, RadioCard, RadioGroup, SearchField, Segmented, Switch, Tags, Textarea, Workspace, cx } from "../ui";
+import type { Automation } from "../types";
+import { Alert, Button, Checkbox, Disclosure, Input, RadioCard, RadioGroup, SearchField, Segmented, Switch, Textarea, Workspace, cx } from "../ui";
 
 const FLOWS: { id: Flow; title: string; text: string }[] = [
   { id: "followers", title: "Followers only", text: "They tap a button, then must follow you to get the links." },
@@ -25,15 +26,6 @@ export default function Editor({ draft }: { draft: Draft }) {
   const top = useRef<HTMLDivElement>(null);
   const flow = flowOf(d);
   const set = (patch: Partial<Automation>) => setD((x) => ({ ...x, ...patch }));
-
-  const withWords = (x: Automation, text: string): Automation => {
-    const words = text.split(",").map((w) => w.trim().toLowerCase()).filter(Boolean);
-    return words.length ? { ...x, trigger: { ...x.trigger, keywords: [...new Set([...x.trigger.keywords, ...words])] } } : x;
-  };
-  const addWord = () => {
-    setD((x) => withWords(x, word));
-    setWord("");
-  };
 
   const dirty = Boolean(word.trim()) || JSON.stringify(d) !== original.current;
   useEffect(() => {
@@ -120,17 +112,7 @@ export default function Editor({ draft }: { draft: Draft }) {
             </Section>
 
             <Section id="comment" title="What should they comment?" text="Capital letters don't matter. Press Enter after each word.">
-              {d.trigger.keywords.length > 0 && (
-                <Tags label="Keywords" items={d.trigger.keywords} onRemove={(keys) => set({ trigger: { ...d.trigger, keywords: d.trigger.keywords.filter((k) => !keys.has(k)) } })} />
-              )}
-              <div className="flex gap-2">
-                <Input aria-label="Add a keyword" className="flex-1" placeholder="e.g. link" value={word} onChange={setWord} onKeyDown={(e) => {
-                  if (e.key !== "Enter" && e.key !== ",") return;
-                  e.preventDefault();
-                  addWord();
-                }} />
-                <Button variant="secondary" isDisabled={!word.trim()} onPress={addWord}>Add</Button>
-              </div>
+              <Keywords value={d.trigger.keywords} onChange={(keywords) => set({ trigger: { ...d.trigger, keywords } })} word={word} setWord={setWord} />
               <Checkbox isSelected={d.trigger.anyComment} onChange={(anyComment) => set({ trigger: { ...d.trigger, anyComment } })}>Reply to every comment, even without a keyword</Checkbox>
               <Disclosure title="More options">
                 <div className="flex flex-col gap-4">
@@ -195,25 +177,6 @@ function MessageWithButton({ value, onChange }: { value: { text: string; button:
       <Textarea label="Message" rows={3} maxLength={LIMIT.text} showCount value={text} onChange={(t) => onChange({ text: t, button })} />
       <Input label="Button text" maxLength={LIMIT.button} hint={`${button.length}/${LIMIT.button} characters`} value={button} onChange={(b) => onChange({ text, button: b })} />
     </>
-  );
-}
-
-function Links({ value, onChange }: { value: Resource[]; onChange: (v: Resource[]) => void }) {
-  const update = (i: number, patch: Partial<Resource>) => onChange(value.map((r, k) => (k === i ? { ...r, ...patch } : r)));
-  return (
-    <fieldset className="flex flex-col gap-3">
-      <legend className="mb-2 font-medium text-fg">Links</legend>
-      {value.map((r, i) => (
-        <div key={i} className="flex items-start gap-2">
-          <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
-            <Input aria-label={`Link ${i + 1} button text`} placeholder="Button text, e.g. Get the kit" maxLength={80} value={r.title} onChange={(title) => update(i, { title })} />
-            <Input aria-label={`Link ${i + 1} address`} type="url" placeholder="https://…" value={r.url} onChange={(url) => update(i, { url })} />
-          </div>
-          <Button iconOnly variant="tertiary" leadingIcon={RiCloseLine} aria-label={`Remove link ${i + 1}`} onPress={() => onChange(value.length > 1 ? value.filter((_, k) => k !== i) : [{ title: "", url: "" }])} />
-        </div>
-      ))}
-      <Button size="sm" variant="secondary" leadingIcon={RiAddLine} className="self-start" isDisabled={value.length >= LIMIT.resources} onPress={() => onChange([...value, { title: "", url: "" }])}>Add link</Button>
-    </fieldset>
   );
 }
 

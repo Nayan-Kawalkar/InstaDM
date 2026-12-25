@@ -1,4 +1,8 @@
-export interface PostFile { url: string; type: "image" | "video" }
+export interface PostFile {
+  url: string; type: "image" | "video";
+  /** Bytes, seconds and pixels, when known. */
+  size?: number; seconds?: number; width?: number; height?: number;
+}
 export type PostStatus = "draft" | "scheduled" | "publishing" | "published" | "failed";
 
 export type Platform = "instagram" | "youtube";
@@ -30,6 +34,8 @@ export interface ScheduleData { accountId: string; posts: Post[]; uploads: boole
 
 /** What the form edits: one post, for one or both platforms. */
 export type PostDraft = Pick<Post, "group" | "title" | "madeForKids" | "aiContent" | "kind" | "files" | "caption" | "at" | "shareToFeed" | "automationId"> & {
+  /** YouTube's own description. Without it, YouTube gets the caption. */
+  description?: string;
   /** The saved post for each platform. Empty for a new one. */
   ids: Partial<Record<Platform, string>>;
   /** Platforms it already went to, which can't be changed anymore. */
@@ -67,7 +73,8 @@ export function toDraft(b: Bundle): PostDraft {
   const ig = open.find((p) => !isYouTube(p)), yt = open.find(isYouTube), any = ig ?? yt ?? b[0];
   return {
     group: any.group, ids: { ...(ig && { instagram: ig.id }), ...(yt && { youtube: yt.id }) }, done: b.filter((p) => !isOpen(p)).map(platformOf),
-    title: yt?.title, madeForKids: yt?.madeForKids, aiContent: yt?.aiContent,
+    title: yt?.title, madeForKids: yt?.madeForKids, aiContent: open.some((p) => p.aiContent),
+    ...(ig && yt && ig.caption !== yt.caption ? { description: yt.caption } : {}),
     kind: any.kind, files: any.files, caption: any.caption, at: any.at, shareToFeed: ig?.shareToFeed ?? true, automationId: ig?.automationId ?? null,
   };
 }
