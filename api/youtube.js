@@ -22,7 +22,7 @@ export async function GET(request) {
       return back((await connect(acctId, q.get("code"), here)) ?? "connected");
     } catch (e) {
       console.error("YouTube sign-in:", e);
-      return back("failed");
+      return back("error"); // our side, e.g. storage or a timeout
     }
   }
   try {

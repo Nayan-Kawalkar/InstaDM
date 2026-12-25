@@ -7,7 +7,9 @@ const FAILED: Record<string, string> = {
   permission: "Tick both YouTube boxes on Google's page, then try again.",
   api: "Turn on “YouTube Data API v3” in your Google Cloud project, then try again.",
   nochannel: "That Google account has no YouTube channel.",
-  failed: "Google didn't accept the sign-in. Check the client ID, secret and redirect address.",
+  secret: "The Google client secret is wrong. In Vercel, set GOOGLE_CLIENT_SECRET to the secret of the same client as GOOGLE_CLIENT_ID, then redeploy.",
+  failed: "Google didn't complete the sign-in. Try again.",
+  error: "InstaDM couldn't finish connecting. Try again in a minute.",
 };
 /** What Google's sign-in ended with, read once from the address bar. */
 export function takeSignInResult() {

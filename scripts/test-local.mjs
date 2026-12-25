@@ -197,7 +197,7 @@ body = await res.json();
 checkQ("saveAutomation creates + normalizes", body.automations.length === 3 && body.automations[2].trigger.keywords[0] === "hi");
 res = await data.POST(authed({ method: "POST", body: JSON.stringify({ action: "deleteAutomation", id: body.automations[2].id }) }));
 checkQ("deleteAutomation removes it", (await res.json()).automations.length === 2);
-res = await data.GET(new Request("http://x/api/data", { headers: { cookie: cookie.replace(/.$/, "0") } }));
+res = await data.GET(new Request("http://x/api/data", { headers: { cookie: cookie.replace(/.$/, (c) => (c === "0" ? "1" : "0")) } }));
 checkQ("tampered cookie -> 401", res.status === 401);
 
 // ---- 11. Several accounts ----

@@ -31,7 +31,7 @@ globalThis.fetch = async (url, o = {}) => {
     const b = new URLSearchParams(String(o.body));
     if (u.pathname === "/revoke") { g.revoked++; return J({}); }
     if (b.get("client_secret") !== "csecret") return J({ error: "invalid_client" }, 401);
-    if (b.get("grant_type") === "authorization_code") return b.get("code") === "good" ? J({ access_token: "at", refresh_token: "secret-refresh-" + g.channel, scope: g.scope }) : J({ error: "invalid_grant" }, 400);
+    if (b.get("grant_type") === "authorization_code") return b.get("code") === "badsecret" ? J({ error: "invalid_client" }, 401) : b.get("code") === "good" ? J({ access_token: "at", refresh_token: "secret-refresh-" + g.channel, scope: g.scope }) : J({ error: "invalid_grant" }, 400);
     return g.refresh?.() ?? J({ access_token: "at-" + b.get("refresh_token") });
   }
   if (u.pathname === "/youtube/v3/channels") return J({ items: g.channel ? [{ id: g.channel, snippet: { title: "Chan " + g.channel, thumbnails: {} } }] : [] });
@@ -88,6 +88,7 @@ check("Google is asked for the right things", s.status === 302 && gUrl.host === 
 const other = await start("5551", second);
 check("a sign-in link made by someone else doesn't work in your browser", (await back(s, "good", { cookie: "" })).includes("expired") && (await back(s, "good", { cookie: other.headers.get("set-cookie").split(";")[0] })).includes("expired") && (await back(s, "good", { cookie: s.headers.get("set-cookie").split(";")[0].replace(".999.", ".5551.") })).includes("expired") && !(await yt.getChannel("999")));
 check("cancelled or refused sign-ins are explained", (await back(s, "")).includes("cancelled") && (await back(s, "bad")).includes("failed"));
+check("a wrong client secret is named as the reason", (await back(s, "badsecret")).includes("youtube=secret#") && !(await yt.getChannel("999")));
 g.scope = "https://www.googleapis.com/auth/youtube.readonly"; const noScope = await back(s); reset(); g.channel = null; const noChannel = await back(s); reset();
 check("missing permission or no channel is explained", noScope.includes("permission") && noChannel.includes("nochannel") && !(await yt.getChannel("999")));
 check("connected", (await back(s)).endsWith("youtube=connected#accounts") && (await yt.getChannel("999")).title === "Chan UC1" && !(await yt.getChannel("5551")));
