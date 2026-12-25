@@ -1,14 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiGroupLine, RiHome5Line, RiInstagramLine, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiSunLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
-import { accountLabel, autosForMedia, blankAutomation, captionShort, scopeSummary } from "./lib";
+import { RiAddLine, RiCalendarScheduleLine, RiExpandUpDownLine, RiFilmLine, RiFlashlightLine, RiHome5Line, RiInstagramLine, RiMenuLine, RiMoonLine, RiPulseLine, RiSearchLine, RiSettings3Line, RiStackLine, RiSunLine, RiYoutubeLine, type RemixiconComponentType } from "@remixicon/react";
+import { autosForMedia, blankAutomation, brandLabel, captionShort, handle, scopeSummary } from "./lib";
 import { useStore, type View } from "./store";
-import { AccountAvatar } from "./components/common";
+import type { Account } from "./types";
+import { BrandMark } from "./components/Brand";
 import { Logo } from "./components/Logo";
 import { Automations } from "./pages/Automations";
 import { Instagram } from "./pages/Instagram";
 import { YouTube } from "./pages/YouTube";
 import { Activity } from "./pages/Activity";
-import { Accounts } from "./pages/Accounts";
+import { Brands } from "./pages/Brands";
 import { Settings } from "./pages/Settings";
 import { Alert, Button, CommandPalette, Kbd, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, Modal, Skeleton, Status, Trigger, cx, nativeRing, useTheme } from "./ui";
 
@@ -23,12 +24,12 @@ const PAGES: Record<View, { label: string; icon: RemixiconComponentType }> = {
   schedule: { label: "Schedule", icon: RiCalendarScheduleLine },
   instagram: { label: "Instagram", icon: RiInstagramLine },
   youtube: { label: "YouTube", icon: RiYoutubeLine },
-  accounts: { label: "Accounts", icon: RiGroupLine },
+  accounts: { label: "Brands", icon: RiStackLine },
   settings: { label: "Settings", icon: RiSettings3Line },
 };
 const GROUPS: { title?: string; items: View[] }[] = [{ items: ["overview"] }, { title: "Automate", items: ["automations", "activity"] }, { title: "Posts", items: ["schedule", "instagram", "youtube"] }];
 const MORE: View[] = ["instagram", "youtube", "activity", "accounts", "settings"];
-const VIEW = { overview: Overview, automations: Automations, schedule: Schedule, instagram: Instagram, youtube: YouTube, activity: Activity, accounts: Accounts, settings: Settings };
+const VIEW = { overview: Overview, automations: Automations, schedule: Schedule, instagram: Instagram, youtube: YouTube, activity: Activity, accounts: Brands, settings: Settings };
 
 export default function Shell() {
   const { data, view, draft } = useStore();
@@ -52,7 +53,7 @@ export default function Shell() {
       <Sidebar onSearch={() => setSearching(true)} />
       <div className="flex min-w-0 flex-1 flex-col lg:p-2 lg:ps-0">
         <div className="sticky top-0 z-20 flex items-center gap-1 border-b bg-canvas px-3 py-2 lg:hidden">
-          <div className="min-w-0 flex-1"><AccountSwitcher /></div>
+          <div className="min-w-0 flex-1"><BrandSwitcher /></div>
           <BotState />
           <Button iconOnly variant="tertiary" leadingIcon={RiSearchLine} aria-label="Search" onPress={() => setSearching(true)} />
         </div>
@@ -74,8 +75,8 @@ export default function Shell() {
 
 function BotState() {
   const { data } = useStore();
-  if (!data.accountId) return <Status tone="neutral">No account</Status>;
-  if (!data.account.ok) return <Status tone="bad">Not connected</Status>;
+  if (!data.accountId) return <Status tone="neutral">No brand</Status>;
+  if (!data.account.ok) return <Status tone={data.accounts.find((a) => a.id === data.accountId)?.instagram === false ? "neutral" : "bad"}>No Instagram</Status>;
   return data.settings.paused ? <Status tone="warn">Paused</Status> : <Status tone="good">Running</Status>;
 }
 
@@ -90,7 +91,7 @@ function Sidebar({ onSearch }: { onSearch: () => void }) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-5 overflow-y-auto p-3 [scrollbar-width:none] lg:flex">
       <a href="#overview" className={cx("w-fit rounded-md px-2 pt-2", nativeRing)} aria-label="InstaDM home"><Logo /></a>
-      <AccountSwitcher />
+      <BrandSwitcher />
       <div className="flex gap-2">
         <Create><Button leadingIcon={RiAddLine} isDisabled={!data.accountId} className="flex-1">Create</Button></Create>
         <Trigger onPress={onSearch} aria-label="Search" className="flex h-9 items-center gap-2 rounded-md px-2.5 text-fg-2 ring-1 ring-line ring-inset data-hovered:bg-hover">
@@ -171,20 +172,24 @@ function PhoneBar() {
   );
 }
 
-function AccountSwitcher() {
+/** Which Instagram and YouTube a brand is made of. */
+const pair = (a: Account) => [handle(a), a.youtube].filter(Boolean).join(" + ") || "Nothing connected yet";
+
+function BrandSwitcher() {
   const { data, switchAccount, go } = useStore();
-  const account = data.accounts.find((a) => a.id === data.accountId);
-  const name = account ? accountLabel(account) : "Add an account";
-  if (!data.owner && account) return <p className="flex items-center gap-2.5 px-2 py-1.5"><AccountAvatar account={account} size="sm" /><span className="min-w-0 truncate font-medium">{name}</span></p>;
+  const brand = data.accounts.find((a) => a.id === data.accountId);
+  const name = brand ? brandLabel(brand) : "Create a brand";
+  const face = <><BrandMark brand={brand} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{name}</span>{brand && <span className="block truncate text-xs text-fg-2">{pair(brand)}</span>}</span></>;
+  if (!data.owner && brand) return <div className="flex items-center gap-2.5 px-2 py-1.5">{face}</div>;
   return (
     <MenuTrigger>
-      <Trigger aria-label={`Instagram account: ${account ? name : "none"}. Switch account`} className="flex w-full max-w-60 items-center gap-2.5 rounded-md px-2 py-1.5 text-start data-hovered:bg-hover">
-        <AccountAvatar account={account} size="sm" /><span className="min-w-0 flex-1 truncate font-medium">{name}</span><RiExpandUpDownLine aria-hidden className="size-4 shrink-0 text-fg-3" />
+      <Trigger aria-label={brand ? `Brand: ${name}. Switch brand` : name} className="flex w-full max-w-64 items-center gap-2.5 rounded-md px-2 py-1.5 text-start data-hovered:bg-hover">
+        {face}<RiExpandUpDownLine aria-hidden className="size-4 shrink-0 text-fg-3" />
       </Trigger>
       <Menu onAction={(key) => (key === "manage" ? go("accounts") : key !== data.accountId && switchAccount(String(key)))}>
-        {data.accounts.length > 0 && <MenuSection title="Switch account">{data.accounts.map((a) => <MenuItem key={a.id} id={a.id} textValue={accountLabel(a)} description={a.id === data.accountId ? "Managing now" : a.name || undefined}>{accountLabel(a)}</MenuItem>)}</MenuSection>}
+        {data.accounts.length > 0 && <MenuSection title="Switch brand">{data.accounts.map((a) => <MenuItem key={a.id} id={a.id} textValue={brandLabel(a)} leading={<BrandMark brand={a} size="sm" />} selected={a.id === data.accountId} description={pair(a)}>{brandLabel(a)}</MenuItem>)}</MenuSection>}
         {data.accounts.length > 0 && <MenuSeparator />}
-        <MenuItem id="manage" icon={RiGroupLine}>{data.accounts.length ? "Manage accounts" : "Add an account"}</MenuItem>
+        <MenuItem id="manage" icon={RiStackLine}>{data.accounts.length ? "Manage brands" : "Create a brand"}</MenuItem>
       </Menu>
     </MenuTrigger>
   );
@@ -202,7 +207,7 @@ function Search({ onClose }: { onClose: () => void }) {
         { id: "theme", label: resolved === "dark" ? "Use light mode" : "Use dark mode", icon: resolved === "dark" ? RiSunLine : RiMoonLine, words: "theme", run: () => setTheme(resolved === "dark" ? "light" : "dark") },
       ] },
       { title: "Auto-DMs", items: data.automations.map((a) => ({ id: `auto-${a.id}`, label: a.name, icon: RiFlashlightLine, words: [...a.trigger.keywords, scopeSummary(a)].join(" "), run: () => edit(a) })) },
-      { title: "Accounts", items: data.accounts.filter((a) => a.id !== data.accountId).map((a) => ({ id: `acct-${a.id}`, label: `Switch to ${accountLabel(a)}`, icon: RiGroupLine, run: () => switchAccount(a.id) })) },
+      { title: "Brands", items: data.accounts.filter((a) => a.id !== data.accountId).map((a) => ({ id: `acct-${a.id}`, label: `Switch to ${brandLabel(a)}`, icon: RiStackLine, words: `${a.username ?? ""} ${a.youtube ?? ""}`, run: () => switchAccount(a.id) })) },
       { title: "Reels", items: media.items.map((m) => ({ id: `reel-${m.id}`, label: captionShort(m, 70), icon: RiFilmLine, words: m.caption, run: () => edit(autosForMedia(data.automations, m.id).find((a) => a.scope === "media") ?? blankAutomation(m)) })) },
     ]} />
   );

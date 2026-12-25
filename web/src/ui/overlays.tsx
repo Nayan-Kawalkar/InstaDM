@@ -13,10 +13,12 @@ const itemClass = "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py
 export const Menu = <T extends object>({ children, ...props }: MenuProps<T>) => (
   <Popover offset={6} className={cx(popClass, "min-w-52")}><AriaMenu {...props} className="max-h-[inherit] overflow-auto outline-none">{children}</AriaMenu></Popover>
 );
-export const MenuItem = ({ icon: Icon, danger, description, children, ...props }: Omit<MenuItemProps, "children" | "className"> & { icon?: RemixiconComponentType; danger?: boolean; description?: string; children: ReactNode }) => (
+export const MenuItem = ({ icon: Icon, leading, selected, danger, description, children, ...props }: Omit<MenuItemProps, "children" | "className"> & { leading?: ReactNode; selected?: boolean; icon?: RemixiconComponentType; danger?: boolean; description?: string; children: ReactNode }) => (
   <AriaMenuItem textValue={typeof children === "string" ? children : undefined} {...props} className={cx(itemClass, danger && "text-bad")}>
     {Icon && <Icon aria-hidden className={cx("size-4 shrink-0", danger ? "" : "text-fg-2")} />}
+    {leading}
     <span className="min-w-0 flex-1"><Text slot="label" className="block truncate">{children}</Text>{description && <Text slot="description" className="block truncate text-xs text-fg-2">{description}</Text>}</span>
+    {selected && <RiCheckLine aria-label="Current" className="size-4 shrink-0 text-accent-fg" />}
   </AriaMenuItem>
 );
 export const MenuSection = ({ title, children }: { title: string; children: ReactNode }) => <AriaMenuSection><Header className="px-2.5 pt-2 pb-1 text-xs text-fg-2">{title}</Header>{children}</AriaMenuSection>;

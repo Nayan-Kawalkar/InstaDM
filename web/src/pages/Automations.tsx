@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { RiAddLine, RiDeleteBinLine, RiEditLine, RiFileCopyLine, RiFlashlightLine, RiGroupLine, RiMore2Fill, RiSearchLine } from "@remixicon/react";
 import { Count, Cover, Metric, PageHeader, Path, Toolbar } from "../components/common";
-import { accountLabel, blankAutomation, num, plural, scopeSummary } from "../lib";
+import { blankAutomation, brandLabel, num, plural, scopeSummary } from "../lib";
 import { useStore } from "../store";
 import type { Automation } from "../types";
 import { Button, Card, Checkbox, CheckboxGroup, EmptyState, Menu, MenuItem, MenuSeparator, MenuTrigger, Modal, SearchField, Segmented, Select, Switch, cx, nativeRing } from "../ui";
@@ -82,7 +82,7 @@ function Row({ a, comments, delivered, onCopy }: { a: Automation; comments: numb
           <Menu onAction={act}>
             <MenuItem id="edit" icon={RiEditLine}>Edit</MenuItem>
             <MenuItem id="duplicate" icon={RiFileCopyLine}>Duplicate</MenuItem>
-            {data.accounts.length > 1 && <MenuItem id="copy" icon={RiGroupLine}>Copy to another account</MenuItem>}
+            {data.accounts.length > 1 && <MenuItem id="copy" icon={RiGroupLine}>Copy to another brand</MenuItem>}
             <MenuSeparator />
             <MenuItem id="delete" icon={RiDeleteBinLine} danger>Delete</MenuItem>
           </Menu>
@@ -98,14 +98,14 @@ function CopyDialog({ a, onClose }: { a: Automation; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   async function copy() {
     setBusy(true);
-    if (await change({ action: "copyAutomation", id: a.id, to }, `Copied to ${plural(to.length, "account")}`)) onClose();
+    if (await change({ action: "copyAutomation", id: a.id, to }, `Copied to ${plural(to.length, "brand")}`)) onClose();
     else setBusy(false);
   }
   return (
-    <Modal title={`Copy “${a.name}”`} description="Copies start switched off. Open each one to choose that account's reels, then turn it on." onClose={onClose}
+    <Modal title={`Copy “${a.name}”`} description="Copies start switched off. Open each one to choose that brand's reels, then turn it on." onClose={onClose}
       footer={<><Button variant="secondary" onPress={onClose}>Cancel</Button><Button isDisabled={!to.length} isPending={busy} onPress={copy}>Copy</Button></>}>
         <CheckboxGroup label="Copy to" value={to} onChange={setTo}>
-          {data.accounts.filter((x) => x.id !== data.accountId).map((x) => <Checkbox key={x.id} value={x.id}>{accountLabel(x)}</Checkbox>)}
+          {data.accounts.filter((x) => x.id !== data.accountId).map((x) => <Checkbox key={x.id} value={x.id}>{brandLabel(x)}</Checkbox>)}
         </CheckboxGroup>
     </Modal>
   );

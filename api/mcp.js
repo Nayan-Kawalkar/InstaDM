@@ -1,14 +1,18 @@
 // MCP server (Streamable HTTP, stateless) so Claude Code can manage InstaDM.
-// Create the key in the dashboard → Accounts → Claude Code.
+// Create the key in the dashboard → Brands → Claude Code.
 import { json } from "../lib/auth.js";
 import { checkClaudeKey } from "../lib/claude-key.js";
+import { getAccounts } from "../lib/accounts.js";
 import { INSTRUCTIONS, runTool, TOOLS } from "../lib/claude-tools.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 export async function POST(request) {
+  let accounts; // the brands this key opens; tools can't see any other
   try {
-    if (!(await checkClaudeKey(request))) return json({ error: "Missing or wrong key. Create one in the InstaDM dashboard → Accounts." }, 401);
+    const key = await checkClaudeKey(request);
+    if (key) accounts = (await getAccounts()).filter((a) => !key.brandId || a.id === key.brandId);
+    if (!key || (key.brandId && !accounts.length)) return json({ error: "Missing or wrong key. Create one in the InstaDM dashboard → Brands." }, 401);
   } catch (e) {
     return json({ error: e.message }, 500);
   }
@@ -40,7 +44,7 @@ export async function POST(request) {
     case "tools/list":
       return ok({ tools: TOOLS.map(({ run, ...t }) => t) });
     case "tools/call": {
-      const r = await runTool(msg.params?.name, msg.params?.arguments ?? {});
+      const r = await runTool(msg.params?.name, msg.params?.arguments ?? {}, accounts);
       return r ? ok(r) : fail(-32602, `Unknown tool: ${msg.params?.name}`);
     }
     default:

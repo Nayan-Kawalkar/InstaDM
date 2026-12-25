@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RiAddLine, RiAlertLine, RiCalendarScheduleLine, RiFlashlightLine } from "@remixicon/react";
 import { api, errorText } from "../api";
 import { Count, Cover, PageHeader } from "../components/common";
+import { brandLabel } from "../lib";
 import { useStore } from "../store";
 import { Month } from "../schedule/Month";
 import { Week } from "../schedule/Week";
@@ -36,6 +37,7 @@ function dayName(ms: number) {
 export default function Schedule() {
   const { data, change, reload, confirm, loadMedia, composing, compose } = useStore();
   const account = data.accountId;
+  const brand = data.accounts.find((a) => a.id === account);
   const [info, setInfo] = useState<ScheduleData | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("upcoming");
@@ -144,7 +146,7 @@ export default function Schedule() {
 
   return (
     <>
-      <PageHeader title="Schedule" description="Schedule once, and it goes out on Instagram and YouTube by itself." actions={<Button className="max-lg:hidden" leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
+      <PageHeader title="Schedule" description={`Schedule once, and it goes out on Instagram and YouTube${brand ? ` for ${brandLabel(brand)}` : ""} by itself.`} actions={<Button className="max-lg:hidden" leadingIcon={RiAddLine} isDisabled={!info} onPress={() => openNew()}>Schedule a post</Button>} />
       {error && <Alert tone="danger" title="Couldn't load your schedule" actions={<Button size="sm" onPress={load}>Try again</Button>}>{error}</Alert>}
       {info && !info.uploads && (
         <Alert tone="warning" title="Connect file storage to upload photos and videos">
@@ -190,7 +192,7 @@ export default function Schedule() {
           discardFiles={(urls) => void api("/api/schedule", { body: { account, action: "discardFiles", urls } }).catch(() => {})} />
       )}
       {timing && <PostingTimes times={times} save={(postingTimes) => change({ action: "saveSettings", settings: { postingTimes } }, "Posting times saved")} onClose={() => setTiming(false)} />}
-      {connecting && info && <ConnectYouTube accountId={info.accountId} name={data.account.ok ? "@" + data.account.username : "this account"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
+      {connecting && info && <ConnectYouTube accountId={info.accountId} name={brand ? brandLabel(brand) : "this brand"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
     </>
   );
 }

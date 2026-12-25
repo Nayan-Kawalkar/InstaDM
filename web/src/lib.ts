@@ -7,7 +7,9 @@ export const num = (n = 0) => new Intl.NumberFormat().format(n);
 export const short = (n: number) => (n < 10_000 ? num(n) : new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n));
 export const duration = (s: number) => [...(s >= 3600 ? [Math.floor(s / 3600)] : []), Math.floor((s % 3600) / 60), s % 60].map((x, i) => (i ? String(x).padStart(2, "0") : x)).join(":");
 export const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? "" : "s"}`;
-export const accountLabel = (a: Account) => (a.username ? "@" + a.username : `Account …${a.id.slice(-4)}`);
+export const handle = (a: Pick<Account, "username">) => (a.username ? "@" + a.username : "");
+/** A brand's name, or its Instagram name until it has one. */
+export const brandLabel = (a: Pick<Account, "id" | "brand" | "username">) => a.brand || handle(a) || `Account …${a.id.slice(-4)}`;
 export const mediaType = (t: string) => ({ REEL: "Reel", REELS: "Reel", CAROUSEL_ALBUM: "Carousel", VIDEO: "Video" })[t] ?? "Photo";
 
 export function timeAgo(iso?: string | null) {

@@ -3,7 +3,7 @@ import { RiAddLine, RiRefreshLine, RiVideoLine, RiYoutubeLine } from "@remixicon
 import { api, errorText } from "../api";
 import { PageHeader } from "../components/common";
 import { PostList, Totals } from "../components/PostList";
-import { duration } from "../lib";
+import { brandLabel, duration } from "../lib";
 import { ComingUp, useSchedule } from "../schedule/ComingUp";
 import { ConnectYouTube } from "../schedule/YouTube";
 import { useStore } from "../store";
@@ -15,6 +15,7 @@ const STATE: Partial<Record<Video["state"], [string, Tone]>> = { private: ["Priv
 export function YouTube() {
   const { data, compose, go } = useStore();
   const account = data.accountId;
+  const brand = data.accounts.find((a) => a.id === account);
   const info = useSchedule();
   const [videos, setVideos] = useState<ChannelVideos | null>(null);
   const [error, setError] = useState("");
@@ -46,7 +47,7 @@ export function YouTube() {
     <>
       <PageHeader title="YouTube" description={channel ? `How your videos on ${channel.title} are doing.` : "How your videos are doing."}
         actions={channel && <><Button variant="secondary" leadingIcon={RiRefreshLine} isDisabled={loading} onPress={() => load()}>Refresh</Button><Button className="max-lg:hidden" leadingIcon={RiAddLine} onPress={() => compose(true)}>Schedule a post</Button></>} />
-      {error && <Alert tone="danger" title="Couldn't load your videos" actions={<><Button size="sm" onPress={() => load()}>Try again</Button><Button size="sm" variant="secondary" onPress={() => go("accounts")}>Check in Accounts</Button></>}>{error}</Alert>}
+      {error && <Alert tone="danger" title="Couldn't load your videos" actions={<><Button size="sm" onPress={() => load()}>Try again</Button><Button size="sm" variant="secondary" onPress={() => go("accounts")}>Check in Brands</Button></>}>{error}</Alert>}
       {held.length > 0 && <Alert tone="warning" title={held.length === 1 ? "YouTube kept a video private" : `YouTube kept ${held.length} videos private`}>YouTube does this to videos sent by apps it hasn't audited. You can upload the video yourself in YouTube Studio, or ask YouTube to audit your app.</Alert>}
       {!videos && loading && <Loading label="Loading your videos" className="flex flex-col gap-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-20" />)}</Loading>}
       {videos && !channel && <EmptyState icon={RiYoutubeLine} title="Connect your channel" description="See how your videos are doing, and post to Instagram and YouTube at the same time." actions={<Button isDisabled={!info} onPress={() => setConnecting(true)}>Connect YouTube</Button>} />}
@@ -67,7 +68,7 @@ export function YouTube() {
           {videos.after && <Button variant="secondary" className="self-center" isPending={loading} onPress={() => load(videos.after)}>Load older videos</Button>}
         </>
       )}
-      {connecting && info && <ConnectYouTube accountId={info.accountId} name={data.account.ok ? "@" + data.account.username : "this account"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
+      {connecting && info && <ConnectYouTube accountId={info.accountId} name={brand ? brandLabel(brand) : "this brand"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
     </>
   );
 }

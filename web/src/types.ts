@@ -32,8 +32,9 @@ export interface ActivityEvent {
   automationId?: string;
 }
 
-export interface Account { id: string; username?: string | null; name?: string | null; picture?: string | null; hasToken?: boolean; fromEnv?: boolean; addedAt?: string | null }
-export interface ManagedAccount extends Account { hasLogin: boolean; youtube: { id: string; title: string; picture: string | null } | null; active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
+/** A brand: one Instagram account and one YouTube channel that post together. */
+export interface Account { id: string; brand?: string | null; color?: number; /** Whether its Instagram account is known. */ instagram?: boolean; youtube?: string | null; username?: string | null; name?: string | null; picture?: string | null; hasToken?: boolean; fromEnv?: boolean; addedAt?: string | null }
+export interface ManagedAccount extends Omit<Account, "youtube"> { hasLogin: boolean; claude: { active: boolean; lastUsed?: string | null } | null; scheduled: number; nextPost: string | null; youtube: { id: string; title: string; picture: string | null } | null; active: number; total: number; paused: boolean; month: { comments: number; delivered: number } }
 
 export interface Settings { paused: boolean; sendResourceIfFollowCheckFails: boolean; postingTimes: string[] }
 

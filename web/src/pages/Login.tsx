@@ -27,7 +27,7 @@ export function Login({ passwordSet, onDone }: { passwordSet: boolean; onDone: (
         <Logo />
         <div>
           <h1 className="font-display text-3xl font-semibold">Welcome back</h1>
-          <p className="mt-2 text-lg text-fg-2">Log in to manage your Instagram auto-DMs.</p>
+          <p className="mt-2 text-lg text-fg-2">Your password opens your brand: its Instagram, YouTube and schedule.</p>
         </div>
         {passwordSet ? (
           <>

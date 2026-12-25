@@ -3,7 +3,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip,
 import { RiAddLine, RiArrowRightSLine, RiCheckLine } from "@remixicon/react";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { Cover, Metric, PageHeader, Path } from "../components/common";
-import { autosForMedia, blankAutomation, captionShort, dayLabel, num, plural, rangeStats } from "../lib";
+import { autosForMedia, blankAutomation, brandLabel, captionShort, dayLabel, num, plural, rangeStats } from "../lib";
 import { ComingUp, useSchedule } from "../schedule/ComingUp";
 import { useStore } from "../store";
 import type { Field } from "../types";
@@ -21,6 +21,7 @@ const STAGES: { field: Field; label: string }[] = [
 export default function Overview() {
   const { data, media, go, edit } = useStore();
   const { account, automations, settings, status } = data;
+  const brand = data.accounts.find((a) => a.id === data.accountId);
   const schedule = useSchedule();
   const active = automations.filter((a) => a.enabled).length;
   const delivered = Object.values(data.stats).some((c) => (c.delivered ?? 0) > 0);
@@ -36,13 +37,14 @@ export default function Overview() {
   return (
     <>
       <PageHeader
-        title={account.ok ? `@${account.username}` : "Home"}
-        description={!account.ok ? "How your auto-DMs are doing." : settings.paused ? "Auto-DMs are paused on this account." : active ? `${plural(active, "auto-DM")} on and replying to ${plural(account.followers_count ?? 0, "follower")}' comments.` : "No auto-DM is switched on yet."}
+        title={brand ? brandLabel(brand) : "Home"}
+        description={!account.ok ? "How your auto-DMs are doing." : settings.paused ? "Auto-DMs are paused for this brand." : active ? `${plural(active, "auto-DM")} on and replying to ${plural(account.followers_count ?? 0, "follower")}' comments.` : "No auto-DM is switched on yet."}
         actions={<Segmented label="Date range" value={range} options={RANGES} onChange={(v) => { setRange(v); localStorage.setItem(SAVED_RANGE, v); }} />}
       />
 
       {/* Only what needs attention. Everything else is fine, so it isn't listed. */}
-      {data.accountId && !account.ok && <Alert tone="danger" title="Instagram isn't connected, so no DMs are being sent" actions={<Button size="sm" onPress={() => go("accounts")}>Fix in Accounts</Button>}>{account.error ?? "Unknown error"}</Alert>}
+      {data.accountId && !account.ok && brand?.instagram === false && <Alert tone="warning" title="Connect Instagram to this brand" actions={<Button size="sm" onPress={() => go("accounts")}>Connect</Button>}>Auto-DMs and Instagram posts start once it's connected. YouTube works without it.</Alert>}
+      {data.accountId && !account.ok && brand?.instagram !== false && <Alert tone="danger" title="Instagram isn't connected, so no DMs are being sent" actions={<Button size="sm" onPress={() => go("accounts")}>Fix in Brands</Button>}>{account.error ?? "Unknown error"}</Alert>}
       {!webhook && <Alert tone="danger" title="The webhook isn't set up, so comments don't reach InstaDM" actions={<Button size="sm" onPress={() => go("settings")}>See Settings</Button>} />}
       {account.ok && settings.paused && <Alert tone="warning" title="The bot is paused" actions={<Button size="sm" onPress={() => go("settings")}>Turn it back on</Button>}>Comments made while it's paused get no reply.</Alert>}
 
@@ -164,7 +166,7 @@ function Tip({ active, payload, label }: Pick<TooltipContentProps, "active" | "p
 function Setup({ connected, created, on }: { connected: boolean; created: boolean; on: boolean }) {
   const { go } = useStore();
   const steps: { done: boolean; title: string; text: string; action?: [string, () => void] }[] = [
-    { done: connected, title: "Connect Instagram", text: "Add your account's access token.", action: ["Open Accounts", () => go("accounts")] },
+    { done: connected, title: "Connect Instagram", text: "Add your account's access token.", action: ["Open Brands", () => go("accounts")] },
     { done: created, title: "Create an auto-DM", text: "Pick a reel, a keyword and your links.", action: ["Choose a reel", () => go("instagram")] },
     { done: on, title: "Turn it on", text: "It starts replying straight away.", action: ["Open Auto-DMs", () => go("automations")] },
     { done: false, title: "Get a comment", text: "Try it from a second Instagram account." },

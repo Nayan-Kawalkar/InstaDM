@@ -57,21 +57,21 @@ The dashboard has its own components in `web/src/ui`, built on [React Aria](http
 
 ---
 
-## Several Instagram accounts
+## Brands
 
-One dashboard and one Meta app can run many accounts. Pick the account in the menu at the top; each has its own reels, auto-DMs, activity and pause switch.
+A **brand** is one Instagram account and one YouTube channel about the same topic. They share one schedule, so a video you plan once goes to both. Different brands share nothing: each has its own posts, schedule, posting times, auto-DMs, activity and pause switch. Pick the brand in the menu at the top.
 
-To add one (dashboard → **Accounts**):
-1. It must be a Professional account, with **Connected tools → Allow access to messages** on.
-2. Meta app → **App roles → Instagram Tester** → add it; its owner accepts the invite. (Not needed once the app has Advanced Access through App Review.)
-3. Meta app → API setup → **Add account** → log in as that account → turn on its webhook subscription → **Generate token**.
-4. Paste the token and account ID in **Accounts**.
+To make one (dashboard → **Brands → New brand**), give it a name and colour, then:
+1. **YouTube → Connect:** sign in with the Google account that has the channel.
+2. **Instagram → Connect:** paste its access token. The account must be Professional, with **Connected tools → Allow access to messages** on. In your Meta app, add it under **App roles** as an Instagram Tester and accept the invite in Instagram. Then API setup → **Add account** → log in as that account → turn on its webhook subscription → **Generate token**.
 
-The account in `IG_USER_ID` / `IG_ACCESS_TOKEN` is always included. Pasting a newer token for it in **Accounts** replaces the one from Vercel, with no redeploy.
+A brand works with only one of the two connected. An Instagram account can be in one brand only.
 
-**Separate logins.** Your `DASHBOARD_PASSWORD` opens every account. To let someone manage just one, open **Accounts → ⋮ → Give it its own login** and send them the link and password. The server only lets that login see and change its own account; it can't add or remove accounts or use the Claude Code key. Making a new password, or turning the login off, logs that person out at once.
+The account in `IG_USER_ID` / `IG_ACCESS_TOKEN` is always included as a brand. Pasting a newer token for it in **Brands** replaces the one from Vercel, with no redeploy.
 
-**Copy to another account** (in an auto-DM's ⋮ menu) makes a switched-off copy; choose that account's reels, then turn it on.
+**Separate logins.** Your `DASHBOARD_PASSWORD` opens every brand. To open just one, on another phone or for another person, choose **Own login → Create** on its card and use that password on the same page. The server only lets that login see and change its own brand; it can't add or remove brands or make Claude keys. Making a new password, or turning the login off, logs everyone out of it at once.
+
+**Copy to another brand** (in an auto-DM's ⋮ menu) makes a switched-off copy; choose that brand's reels, then turn it on.
 
 ## Scheduled posts
 
@@ -80,7 +80,7 @@ Dashboard → **Schedule → Schedule a post**. Add a photo, video (reel), sever
 Set up once:
 
 1. **File storage:** Vercel → your project → **Storage → Create → Blob**, with **Public** access and the read-write token (`BLOB_READ_WRITE_TOKEN`), then redeploy. Without it you can only schedule files by direct public link. Google Drive share links ("Anyone with the link") also need it: Drive blocks services like Instagram, so InstaDM copies the file first. Files are deleted once they're posted.
-2. **Permission:** each account's token needs content publishing (`instagram_business_content_publish`, or `instagram_content_publish` for Facebook-login tokens). Make a new token with it and update it in **Accounts**.
+2. **Permission:** each account's token needs content publishing (`instagram_business_content_publish`, or `instagram_content_publish` for Facebook-login tokens). Make a new token with it and update it in **Brands**.
 
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.
 
@@ -88,7 +88,7 @@ Limits: photos are converted to JPEG with white borders if they're too tall or w
 
 ## YouTube
 
-A new post goes to Instagram and YouTube unless you switch one off. The YouTube title comes from the caption's first line, and you can change it. Photos, carousels and stories go to Instagram only. Both show as one post, but each goes out on its own: if one fails, **Try again** sends only that one. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each Instagram account here can have its own channel.
+A new post goes to Instagram and YouTube unless you switch one off. The YouTube title comes from the caption's first line, and you can change it. Photos, carousels and stories go to Instagram only. Both show as one post, but each goes out on its own: if one fails, **Try again** sends only that one. The video is uploaded about 30 minutes early as private, and YouTube makes it public at the exact time. Vertical videos up to 3 minutes become Shorts. Each brand has its own channel.
 
 Set up once:
 
@@ -96,13 +96,13 @@ Set up once:
 2. Set up the **OAuth consent screen**: External, then **Publish app**. In "Testing", Google ends the connection every 7 days.
 3. Create an **OAuth client ID** (Web application) with the redirect address `https://YOUR-SITE/api/youtube`.
 4. In Vercel add `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, then redeploy.
-5. In InstaDM → **Accounts**, choose **Connect** beside YouTube. Google may warn that the app isn't verified; it's your own app.
+5. In InstaDM → **Brands**, choose **Connect** beside YouTube. Google may warn that the app isn't verified; it's your own app.
 
 Limits: 100 uploads a day for the whole project, one video of up to 500 MB per post, and the file must be uploaded here or come from Google Drive. Once a video is on YouTube, change it in YouTube Studio.
 
 ## Claude Code
 
-Dashboard → **Accounts → Give Claude Code access**, then run the command it shows. Claude can then list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on every connected account. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off access** revokes the key at once.
+Dashboard → **Brands → Own Claude → Connect** gives one Claude account one brand; it can't see the others. **Claude for every brand** opens them all. Run the command it shows. Claude can then list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on the brands its key opens. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off** revokes the key at once.
 
 ## Step 1 — Switch to a Professional account
 Instagram app → Settings → Account type and tools → **Switch to professional account** → choose **Creator** (free, reversible).
@@ -180,7 +180,7 @@ Button titles: max 20 characters. Texts: max 640 characters.
 - After the person taps a button or messages you, the bot has 24 hours to message them — that's what the follow prompt / resource use.
 - The follow check uses Instagram's `is_user_follow_business` field. If that check ever errors, `sendResourceIfFollowCheckFails` in `config.js` decides whether to still send the resource (default: yes).
 - If Instagram rejects the button for some reason, the bot falls back to a text DM asking them to reply with the keyword — which triggers the same flow.
-- **Tokens expire every 60 days.** Generate a new one in the Meta app and paste it in the dashboard → **Accounts**.
+- **Tokens expire every 60 days.** Generate a new one in the Meta app and paste it in the dashboard → **Brands**.
   Set a calendar reminder for every ~50 days.
 - The bot ignores your own comments, replies-to-comments and its own messages, so it won't loop. DMs that don't contain a keyword are left alone for you to answer.
 - Don't make DMs spammy — Instagram can restrict accounts that send lots of identical messages.

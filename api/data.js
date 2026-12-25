@@ -4,6 +4,7 @@ import { access } from "../lib/logins.js";
 import * as store from "../lib/store.js";
 import { getAccount } from "../lib/instagram.js";
 import { matchAccount, publicAccount, saveProfile } from "../lib/accounts.js";
+import { getChannel } from "../lib/youtube.js";
 import { copyForAccount } from "../lib/automations.js";
 
 async function snapshot(who, acct, { withAccount = false } = {}) {
@@ -25,7 +26,7 @@ async function snapshot(who, acct, { withAccount = false } = {}) {
     settings,
     stats,
     activity,
-    ...(withAccount ? { account, daily, today: store.dayOf(), owner: who.owner, accounts: who.accounts.map(publicAccount) } : {}),
+    ...(withAccount ? { account, daily, today: store.dayOf(), owner: who.owner, accounts: await Promise.all(who.accounts.map(async (a) => ({ ...publicAccount(a), youtube: (await getChannel(a.id))?.title ?? null }))) } : {}),
     status: {
       storage: store.storageConfigured(),
       token: Boolean(acct?.token),

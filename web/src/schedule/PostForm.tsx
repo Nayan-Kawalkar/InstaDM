@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fromDate, getLocalTimeZone, now as nowIn } from "@internationalized/date";
 import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine, RiDeleteBinLine, RiInstagramLine, RiUploadCloud2Line, RiYoutubeLine } from "@remixicon/react";
 import { api, errorText } from "../api";
+import { brandLabel } from "../lib";
 import { useStore } from "../store";
 import { Thumb } from "./Thumb";
 import { FileProblem, uploadFile, type Use } from "./upload";
@@ -50,10 +51,12 @@ interface Props {
 export function PostForm({ start, wasScheduled, uploads, channel, slots, onConnect, save, remove, discardFiles, onClose }: Props) {
   const { data, confirm } = useStore();
   const [d, setD] = useState(start);
+  const brand = data.accounts.find((a) => a.id === data.accountId);
+  const hasInstagram = brand?.instagram !== false;
   const editing = Object.keys(start.ids).length > 0;
   const canYouTube = Boolean((channel && uploads) || start.ids.youtube) && !start.done.includes("youtube");
   // A new post goes to both unless someone says otherwise.
-  const [want, setWant] = useState<Targets>(editing ? { instagram: Boolean(start.ids.instagram), youtube: Boolean(start.ids.youtube) } : { instagram: true, youtube: canYouTube });
+  const [want, setWant] = useState<Targets>(editing ? { instagram: Boolean(start.ids.instagram), youtube: Boolean(start.ids.youtube) } : { instagram: hasInstagram || !canYouTube, youtube: canYouTube });
   const [ownTitle, setOwnTitle] = useState(Boolean(start.title));
   const title = ownTitle ? (d.title ?? "") : titleFrom(d.caption);
   const story = want.instagram && d.kind === "story";
@@ -173,7 +176,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, slots, onConne
   const full = d.files.length >= maxFiles;
 
   return (
-    <Workspace title={editing ? "Edit post" : "Schedule a post"} onClose={() => void close()}
+    <Workspace title={editing ? "Edit post" : `Schedule a post${brand ? ` for ${brandLabel(brand)}` : ""}`} onClose={() => void close()}
         footer={
           <>
             {editing && <Button variant="tertiary" leadingIcon={RiDeleteBinLine} isDisabled={Boolean(busy)} onPress={async () => { if (await remove()) onClose(); }}>Delete</Button>}
@@ -194,7 +197,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, slots, onConne
               {skipped ? <p className="text-sm text-fg-2">{skipped}</p>
                 : !start.done.includes("youtube") && (!channel ? <p className="flex flex-wrap items-center gap-2 text-sm text-fg-2">Connect your channel to post to both at once. <Button size="xs" variant="secondary" onPress={onConnect}>Connect YouTube</Button></p>
                   : !uploads && <p className="text-sm text-fg-2">YouTube needs file storage. {data.owner ? "Connect Blob storage in Vercel, then you can post to both at once." : "Ask the owner of this InstaDM to connect it."}</p>)}
-              {want.instagram && !data.account.ok && <Alert tone="warning" title="Instagram isn't connected">The Instagram post will fail unless you update the token in Accounts before it's due.</Alert>}
+              {want.instagram && !data.account.ok && <Alert tone="warning" title="Instagram isn't connected">{hasInstagram ? "The Instagram post will fail unless you update the token in Brands before it's due." : "Connect it to this brand in Brands, or switch Instagram off."}</Alert>}
             </section>
             {want.instagram && <Segmented label="What to post" value={d.kind} onChange={(kind) => set({ kind })} options={[{ id: "post", label: "Post or reel" }, { id: "story", label: "Story" }]} />}
 

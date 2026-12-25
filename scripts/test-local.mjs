@@ -279,6 +279,53 @@ checkQ("Claude's actions are in the activity log", (await store.getActivity("555
 await accPost({ action: "revokeClaudeKey" });
 checkQ("revoked key -> 401", (await rpc("tools/list", {}, key)).status === 401);
 
+// ---- 12a. Brands: an Instagram and YouTube pair with its own login and Claude key ----
+{
+  let r = await accPost({ action: "saveBrand", name: "  Bakery   Tips ", color: 2 });
+  const cake = r.body.saved, card = (list, id) => list.find((a) => a.id === id);
+  checkQ("a brand can start with just a name", r.status === 200 && card(r.body.accounts, cake).brand === "Bakery Tips" && card(r.body.accounts, cake).color === 2 && !card(r.body.accounts, cake).instagram);
+  checkQ("two brands can't share a name", (await accPost({ action: "saveBrand", name: "bakery tips" })).status === 400 && (await accPost({ action: "saveBrand", name: "@Second" })).status === 400 && (await accPost({ action: "saveBrand", name: " " })).status === 400);
+  r = await accPost({ action: "saveBrand", id: "5551", name: "Gym", color: 1 });
+  checkQ("an existing account keeps its ID when it's named", card(r.body.accounts, "5551").brand === "Gym" && card(r.body.accounts, "5551").username === "second");
+  checkQ("one Instagram account can't be in two brands", (await accPost({ action: "add", brand: cake, token: "IGAA-second" })).status === 409);
+  checkQ("a brand can't swap to another Instagram account", (await accPost({ action: "add", brand: "999", token: "IGAA-second" })).status === 403);
+
+  // Give the new brand an Instagram account of its own.
+  const usual = globalThis.fetch;
+  globalThis.fetch = async (url, o = {}) => (o.headers?.Authorization === "Bearer IGAA-cake" && url.includes("/me?") ? new Response(JSON.stringify({ user_id: "77001", username: "cakes" })) : usual(url, o));
+  r = await accPost({ action: "add", brand: cake, token: "IGAA-cake" });
+  checkQ("Instagram connects to the brand it was meant for", r.status === 200 && r.body.added.id === cake && r.body.accounts.length === 3 && card(r.body.accounts, cake).username === "cakes");
+  const { getAccounts, accountForEntry } = await import("../lib/accounts.js");
+  const all = await getAccounts();
+  checkQ("Instagram's events reach the right brand", accountForEntry(all, "77001").id === cake && accountForEntry(all, "5551").id === "5551" && accountForEntry(all, "1") === null);
+  reset();
+  await (await import("../lib/instagram.js")).sendMessage(all.find((a) => a.id === cake), { id: "9" }, { text: "hi" });
+  checkQ("messages go out from the brand's own Instagram", sent()[0].url.includes("/77001/messages") && sent()[0].auth === "Bearer IGAA-cake");
+
+  // One Claude per brand.
+  const all3 = (await accPost({ action: "createClaudeKey" })).body.key;
+  const mine = (await accPost({ action: "createClaudeKey", id: cake })).body.key;
+  const as = async (k, name, args = {}) => (await rpc("tools/call", { name, arguments: args }, k)).body.result;
+  const seen = JSON.parse((await as(mine, "list_accounts")).content[0].text);
+  checkQ("a brand's Claude sees only that brand", seen.length === 1 && seen[0].brand === "Bakery Tips" && JSON.parse((await as(all3, "list_accounts")).content[0].text).length === 3);
+  const tries = await Promise.all(["5551", "Gym", "second", "999"].map((account) => as(mine, "pause_account", { account, paused: true })));
+  checkQ("and can't touch another one", tries.every((t) => t.isError && t.content[0].text.endsWith("Connected: Bakery Tips")) && !(await store.getSettings("5551")).paused && !(await store.getSettings("999")).paused);
+  const own = await as(mine, "save_auto_dm", { account: "Bakery Tips", name: "Recipe", reels: "all", keywords: ["cake"], links: [{ title: "Get it", url: "https://a.example/c" }] });
+  checkQ("nor copy into another one", (await as(mine, "copy_auto_dm", { account: cake, id: JSON.parse(own.content[0].text).saved.id, to: ["Gym"] })).isError);
+  checkQ("a brand's key can't pass as another's", (await rpc("tools/list", {}, mine.replace(cake, "5551"))).status === 401);
+  await accPost({ action: "revokeClaudeKey", id: cake });
+  checkQ("turning off one brand's Claude leaves the other key on", (await rpc("tools/list", {}, mine)).status === 401 && (await rpc("tools/list", {}, all3)).status === 200);
+
+  const again = (await accPost({ action: "createClaudeKey", id: cake })).body.key;
+  r = await accPost({ action: "remove", id: cake });
+  checkQ("removing a brand ends its Claude key", r.body.accounts.length === 2 && (await rpc("tools/list", {}, again)).status === 401);
+  r = await accPost({ action: "add", token: "IGAA-cake" });
+  checkQ("adding its Instagram again brings the brand back", r.body.added.id === cake && card(r.body.accounts, cake).brand === "Bakery Tips" && (await store.getAutomations(cake)).length === 1);
+  await accPost({ action: "remove", id: cake });
+  await accPost({ action: "revokeClaudeKey" });
+  globalThis.fetch = usual;
+}
+
 // ---- 12b. A login for one account opens only that account ----
 const logInAs = async (password) => {
   const r = await auth.POST(new Request("http://x/api/auth", { method: "POST", body: JSON.stringify({ password }) }));
@@ -332,7 +379,7 @@ checkQ("it controls its own account", own.status === 200 && own.body.settings.pa
 await store.saveSettings("5551", { paused: false });
 own = await asked(accountsApi, "GET", "accounts", secondCookie);
 checkQ("the accounts page shows only itself, and no Claude key", own.body.accounts.length === 1 && own.body.accounts[0].id === "5551" && own.body.claude === null && !own.body.unknown.length);
-const ownerOnly = await Promise.all(["remove", "createLogin", "deleteLogin", "createClaudeKey", "revokeClaudeKey"].map((action) => asked(accountsApi, "POST", "accounts", secondCookie, { action, id: "999" })));
+const ownerOnly = await Promise.all(["remove", "saveBrand", "createLogin", "deleteLogin", "createClaudeKey", "revokeClaudeKey"].map((action) => asked(accountsApi, "POST", "accounts", secondCookie, { action, id: "999" })));
 checkQ("owner actions are refused", ownerOnly.every((r) => r.status === 403));
 own = await asked(accountsApi, "POST", "accounts", secondCookie, { action: "add", token: "IGAA-second", id: "999" });
 checkQ("it can only update its own token", own.status === 200 && own.body.added.id === "5551");
