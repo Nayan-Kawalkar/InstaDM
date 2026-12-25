@@ -236,7 +236,7 @@ function ClaudeDialog({ brand, onClose, send }: { brand: ManagedAccount; onClose
         <Button isPending={busy} onPress={create}>{on ? "Make a new key" : "Create key"}</Button>
       </>}>
       {key ? <div className="flex flex-col gap-4"><ClaudeSetup command={claudeCommand(key, server)} /></div>
-        : <p className="text-base text-fg-2">{on ? "This brand already has a key. A new one replaces it, and the old one stops working straight away." : "Run the command it gives you on the computer where that Claude account is signed in. Claude can then manage this brand's auto-DMs, comments and messages."}</p>}
+        : <p className="text-base text-fg-2">{on ? "This brand already has a key. A new one replaces it, and the old one stops working straight away." : "Run the command it gives you on the computer where that Claude account is signed in. Claude can then manage this brand's schedule, auto-DMs, comments and messages."}</p>}
     </Modal>
   );
 }

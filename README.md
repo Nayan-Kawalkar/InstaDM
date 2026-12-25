@@ -20,7 +20,7 @@ insta-comment-bot/
 ├─ lib/instagram.js     ← Instagram Graph API calls
 ├─ web/                 ← the dashboard (React + TypeScript + Tailwind, built into dist/)
 ├─ api/auth.js, data.js, media.js, accounts.js  ← dashboard API (password-protected)
-├─ api/mcp.js, lib/claude-tools.js  ← lets Claude Code manage InstaDM (key-protected)
+├─ api/mcp.js, lib/claude-*.js  ← lets Claude Code manage InstaDM (key-protected)
 ├─ lib/posts.js, api/schedule*.js, api/upload.js, lib/drive.js  ← scheduled posts
 ├─ lib/youtube.js, api/youtube.js  ← connecting YouTube and uploading to it
 ├─ lib/accounts.js      ← the connected Instagram accounts (tokens encrypted)
@@ -102,7 +102,9 @@ Limits: 100 uploads a day for the whole project, one video of up to 500 MB per p
 
 ## Claude Code
 
-Dashboard → **Brands → Own Claude → Connect** gives one Claude account one brand; it can't see the others. **Claude for every brand** opens them all. Run the command it shows. Claude can then list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on the brands its key opens. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off** revokes the key at once.
+Dashboard → **Brands → Own Claude → Connect** gives one Claude account one brand; it can't see the others. **Claude for every brand** opens them all. Run the command it shows. Claude can then see the schedule, plan, move, post or delete posts, list reels, comments and DMs, create or change auto-DMs, reply to comments and send DMs on the brands its key opens. It never receives Instagram tokens. What it changes or sends appears in **Activity**. **Turn off** revokes the key at once.
+
+To schedule, give Claude a Google Drive link (shared with **Anyone with the link**), a caption and a time, or say "the next free time". It goes to the brand's Instagram and YouTube unless you name one. Claude is told to show you the brand, time and caption before saving. Drive links need Vercel Blob storage.
 
 ## Step 1 — Switch to a Professional account
 Instagram app → Settings → Account type and tools → **Switch to professional account** → choose **Creator** (free, reversible).

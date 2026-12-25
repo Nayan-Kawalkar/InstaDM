@@ -23,6 +23,9 @@
     "api/schedule.js": {
       "maxDuration": 60
     },
+    "api/mcp.js": {
+      "maxDuration": 300
+    },
     "api/upload.js": {
       "maxDuration": 300
     }

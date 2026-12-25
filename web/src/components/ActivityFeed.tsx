@@ -1,4 +1,4 @@
-import { RiCalendarCheckLine, RiChat1Line, RiDeleteBinLine, RiErrorWarningLine, RiFlashlightLine, RiLink, RiReplyLine, RiSendPlaneLine, RiUserAddLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiCalendarCheckLine, RiCalendarScheduleLine, RiChat1Line, RiDeleteBinLine, RiErrorWarningLine, RiFlashlightLine, RiLink, RiReplyLine, RiSendPlaneLine, RiUserAddLine, type RemixiconComponentType } from "@remixicon/react";
 import { timeAgo } from "../lib";
 import type { ActivityEvent } from "../types";
 import { cx } from "../ui";
@@ -12,6 +12,8 @@ const KINDS: Record<string, [RemixiconComponentType, string, string]> = {
   published: [RiCalendarCheckLine, "Posted to Instagram", "Couldn't post to Instagram"],
   claude_edit: [RiFlashlightLine, "Claude saved the auto-DM", "Claude couldn't save"],
   claude_delete: [RiDeleteBinLine, "Claude deleted the auto-DM", "Claude couldn't delete"],
+  claude_post: [RiCalendarScheduleLine, "Claude scheduled the post", "Claude couldn't schedule"],
+  claude_post_delete: [RiDeleteBinLine, "Claude deleted the planned post", "Claude couldn't delete the post"],
   claude_reply: [RiReplyLine, "Claude replied to a comment", "Claude couldn't reply to a comment"],
   claude_dm: [RiSendPlaneLine, "Claude sent a DM", "Claude couldn't send a DM"],
 };

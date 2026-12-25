@@ -1,0 +1,116 @@
+// Offline test of Claude's scheduling tools, through /api/mcp with real keys: `npm test`
+process.env.VERIFY_TOKEN = "v"; process.env.APP_SECRET = "s"; process.env.DASHBOARD_PASSWORD = "hunter2";
+process.env.IG_USER_ID = "999"; process.env.IG_ACCESS_TOKEN = "IGAA-one"; process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_store123_x";
+process.env.GOOGLE_CLIENT_ID = "a"; process.env.GOOGLE_CLIENT_SECRET = "b"; process.env.STATS_TIMEZONE = "Asia/Kolkata";
+for (const k of ["KV_REST_API_URL", "KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "VERCEL"]) delete process.env[k];
+
+const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(5000, 7)]);
+let n = 0, copies = [], deleted = [], privateFile = false;
+globalThis.fetch = async (url, o = {}) => {
+  const u = new URL(url);
+  if (u.hostname === "drive.usercontent.google.com") return privateFile ? new Response("<html>Sign in</html>", { headers: { "content-type": "text/html" } }) : new Response(mp4, { headers: { "content-type": "application/octet-stream", "content-length": String(mp4.length) } });
+  if (u.hostname === "vercel.com") {
+    if (u.pathname.endsWith("/delete")) { deleted.push(...JSON.parse(o.body).urls); return Response.json({}); }
+    await new Response(o.body).arrayBuffer();
+    const path = u.searchParams.get("pathname").replace(".mp4", `-${++n}.mp4`); copies.push(path);
+    return Response.json({ url: "https://store123.public.blob.vercel-storage.com/" + path, downloadUrl: "x", pathname: path, contentType: "x", contentDisposition: "x", etag: "x" });
+  }
+  return Response.json({ error: { message: "not in this test" } }, { status: 500 });
+};
+const store = await import("../lib/store.js"), accounts = await import("../lib/accounts.js");
+const { createClaudeKey } = await import("../lib/claude-key.js"), mcp = await import("../api/mcp.js"), sched = await import("../api/schedule.js"), auth = await import("../api/auth.js");
+let bad = 0; const say = console.log; console.error = () => {};
+const check = (name, ok, extra) => { if (!ok) { bad++; if (extra !== undefined) say(JSON.stringify(extra)); } say(`${ok ? "PASS" : "FAIL"}  ${name}`); };
+
+const channel = (id, title) => store.setShared("youtube:" + id, JSON.stringify({ id: "UC" + id, title, token: accounts.encrypt("r") }));
+await accounts.saveBrand({ id: "999", name: "AI Automation", color: 0 }); await channel("999", "AI TV");
+const gym = (await accounts.saveBrand({ name: "Gym Tips", color: 1 })).id; await channel(gym, "Gym TV");
+const empty = (await accounts.saveBrand({ name: "New One", color: 2 })).id;
+const [all, gymKey] = [await createClaudeKey(), await createClaudeKey(gym)];
+const rpc = async (method, params, key) => (await mcp.POST(new Request("http://x/api/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), headers: { authorization: `Bearer ${key}` } }))).json();
+const call = async (name, args, key = all) => { const r = (await rpc("tools/call", { name, arguments: args }, key)).result, text = r.content[0].text; return r.isError ? { error: text } : JSON.parse(text); };
+const AI = "AI Automation", GYM = "Gym Tips", link = "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing";
+const later = (h) => new Date(Math.floor((Date.now() + h * 3600_000) / 60_000) * 60_000).toISOString();
+const rows = (id = "999") => store.getPosts(id);
+
+const tools = (await rpc("tools/list", {}, all)).result.tools.map((t) => t.name);
+check("Claude is offered the scheduling tools", ["list_posts", "schedule_post", "publish_post_now", "delete_post"].every((t) => tools.includes(t)));
+
+const first = await call("list_posts", { account: AI });
+const slots = first.next_free_times ?? [];
+check("the schedule shows posting times and free ones in local time", first.posting_times.join() === "09:00,19:30" && slots.length === 6 && slots.every((t) => /T(09:00|19:30):00\+05:30$/.test(t) && Date.parse(t) > Date.now()) && first.youtube === "AI TV", first);
+
+// one video, both platforms
+let a = await call("schedule_post", { account: AI, files: [link], caption: "3 AI tools I use daily #ai #tools\nMore below", at: slots[0] });
+let p = await rows(), id = a.saved?.id;
+check("one video goes to both platforms, copied once", p.length === 2 && copies.length === 1 && copies[0].startsWith("posts/999/") && p[0].files[0].url === p[1].files[0].url && p.every((x) => x.status === "scheduled" && x.group === id && Date.parse(x.at) === Date.parse(slots[0])), a);
+check("the YouTube title comes from the caption", p.find((x) => x.platform === "youtube").title === "3 AI tools I use daily");
+const cookie = (await auth.POST(new Request("http://x/api/auth", { method: "POST", body: JSON.stringify({ password: "hunter2" }) }))).headers.get("set-cookie").split(";")[0];
+const dash = await (await sched.GET(new Request("http://x/api/schedule?account=999", { headers: { cookie } }))).json();
+check("the dashboard shows it too", dash.posts.length === 2);
+let l = await call("list_posts", { account: AI });
+check("it's listed as one post and its time is taken", l.planned.length === 1 && l.planned[0].id === id && l.planned[0].at === slots[0] && !l.next_free_times.includes(slots[0]), l);
+
+// changes
+a = await call("schedule_post", { account: AI, id, at: slots[1] }); p = await rows();
+check("moving keeps everything else", p.length === 2 && p.every((x) => Date.parse(x.at) === Date.parse(slots[1]) && x.caption.startsWith("3 AI tools")) && !deleted.length && a.saved.id === id, a);
+await call("schedule_post", { account: AI, id, platforms: ["youtube"], youtube_title: "New title" }); p = await rows();
+check("a platform can be dropped, and the shared video stays", p.length === 1 && p[0].title === "New title" && !deleted.length, p);
+a = await call("schedule_post", { account: AI, id, platforms: ["instagram", "youtube"] }); p = await rows();
+check("and added back", p.length === 2 && a.saved.id === id && p.every((x) => x.group === id), a);
+
+// brands
+const g = await call("schedule_post", { account: GYM, files: [link], caption: "Leg day", at: later(30) }, gymKey);
+check("a brand without Instagram posts to YouTube only", Object.keys(g.saved?.platforms ?? {}).join() === "youtube" && copies.at(-1).startsWith(`posts/${gym}/`), g);
+const cross = [await call("list_posts", { account: AI }, gymKey), await call("schedule_post", { account: AI, files: [link], caption: "x", at: later(5) }, gymKey), await call("schedule_post", { account: AI, id, caption: "x" }, gymKey), await call("delete_post", { account: AI, id }, gymKey), await call("publish_post_now", { account: AI, id }, gymKey), await call("delete_post", { account: GYM, id }, gymKey), await call("schedule_post", { account: AI, id: g.saved.id, caption: "x" })];
+check("a brand's Claude can't see or touch another brand's schedule", cross.every((x) => x.error) && (await rows()).length === 2 && (await rows()).every((x) => x.caption.startsWith("3 AI")) && (await rows(gym)).length === 1, cross);
+check("a brand with nothing connected is explained", /no Instagram or YouTube/.test((await call("schedule_post", { account: "New One", files: [link], at: later(5) })).error) && !(await rows(empty)).length);
+
+// mistakes
+const count = copies.length;
+const no = async (args, re) => { const r = await call("schedule_post", { account: AI, files: [link], caption: "Hi", at: later(5), ...args }); return re.test(r.error ?? "") || say("  got", JSON.stringify(r)); };
+check("mistakes come back in plain words", (await no({ at: undefined }, /Say when/)) && (await no({ at: "2030-01-05T10:00" }, /UTC offset/)) && (await no({ at: "tomorrow" }, /UTC offset/)) && (await no({ files: ["https://example.com/page"] }, /Google Drive share link/)) && (await no({ files: [] }, /Add a photo or video/)) && (await no({ auto_dm_id: "nope" }, /No auto-DM/)) && (await no({ platforms: ["tiktok"] }, /instagram/)) && (await no({ platforms: ["instagram", "youtube"], files: ["https://example.com/v.mp4"] }, /upload the video|Drive/)));
+const before = deleted.length, made = copies.length;
+const past = await call("schedule_post", { account: AI, files: [link], caption: "Hi", at: later(-5) });
+check("a refused post leaves no post and no stray file", /passed/.test(past.error) && copies.length === made + 1 && deleted.length === before + 1 && (await rows()).length === 2, { past, deleted });
+privateFile = true; const priv = await no({}, /Anyone with the link/); privateFile = false;
+const token = process.env.BLOB_READ_WRITE_TOKEN; delete process.env.BLOB_READ_WRITE_TOKEN; const noStore = await no({}, /file storage/); process.env.BLOB_READ_WRITE_TOKEN = token;
+check("a private Drive file and missing storage are explained", priv && noStore);
+
+// photos, stories, drafts
+const pic = await call("schedule_post", { account: AI, files: ["https://example.com/a.jpg", "https://example.com/b.jpg"], caption: "Slides", at: later(50) });
+check("photos go to Instagram only, and it says so", Object.keys(pic.saved.platforms).join() === "instagram" && /one video/.test(pic.note), pic);
+const story = await call("schedule_post", { account: AI, files: ["https://example.com/a.jpg"], story: true, at: later(51) });
+check("a story is Instagram only", story.saved?.story === true && Object.keys(story.saved.platforms).join() === "instagram", story);
+const d = await call("schedule_post", { account: AI, caption: "Idea", draft: true });
+const d2 = await call("schedule_post", { account: AI, id: d.saved?.id, caption: "Better idea" });
+const d3 = await call("schedule_post", { account: AI, id: d.saved?.id, files: [link], at: later(60), draft: false });
+check("a draft stays a draft until it's scheduled", Object.values(d2.saved.platforms).every((x) => x.status === "draft") && Object.values(d3.saved.platforms).length === 2 && Object.values(d3.saved.platforms).every((x) => x.status === "scheduled"), [d, d2, d3]);
+
+// a post made in the dashboard for one platform has no group
+await store.putPost("999", { id: "solo", platform: "instagram", group: null, kind: "post", files: [{ url: "https://example.com/v.mp4", type: "video" }], caption: "Solo", at: later(70), status: "scheduled", shareToFeed: false, automationId: null });
+const solo = await call("schedule_post", { account: AI, id: "solo", caption: "Solo 2" });
+const kept = await store.getPost("999", "solo");
+check("a dashboard post keeps its id and settings", solo.saved?.id === "solo" && kept.caption === "Solo 2" && kept.shareToFeed === false, solo);
+
+// after posting
+const [ig, yt] = ["instagram", "youtube"].map((x) => (p = p.find ? p : []).find((q) => q.platform === x));
+await store.putPost("999", { ...ig, status: "published", publishedAt: new Date().toISOString(), permalink: "https://www.instagram.com/p/x" });
+await store.putPost("999", { ...yt, status: "failed", error: "Connect the channel again" });
+l = await call("list_posts", { account: AI }); const half = l.planned.find((x) => x.id === id);
+check("a failure shows its reason", half.platforms.youtube.problem === "Connect the channel again" && half.platforms.instagram.link, half);
+check("what's already posted can't be posted twice", /already on instagram/.test((await call("schedule_post", { account: AI, id, platforms: ["instagram", "youtube"], at: later(9) })).error));
+await call("schedule_post", { account: AI, id, at: later(9) }); p = await rows();
+check("fixing it only changes the failed platform", p.find((x) => x.id === ig.id).status === "published" && p.find((x) => x.id === yt.id).status === "scheduled");
+await store.putPost("999", { ...(await store.getPost("999", ig.id)), status: "published" }); await store.putPost("999", { ...(await store.getPost("999", yt.id)), status: "failed", error: "x" });
+const now = await call("publish_post_now", { account: AI, id }); p = await rows();
+check("post now retries only the failed one", now.posting && p.find((x) => x.id === ig.id).status === "published" && Date.parse(p.find((x) => x.id === yt.id).at) <= Date.now(), now);
+
+// delete
+const gone = await call("delete_post", { account: AI, id: d3.saved.id });
+check("deleting removes both, with the video", gone.platforms?.length === 2 && !(await rows()).some((x) => x.group === d3.saved.id) && deleted.some((u) => u.includes("posts/999/")), gone);
+const log = await store.getActivity("999");
+check("Activity shows what Claude did", ["claude_post", "claude_post_delete"].every((t) => log.some((e) => e.type === t && e.automation)));
+
+say(bad ? `\n${bad} failed` : "\nAll Claude scheduling checks passed");
+process.exit(bad ? 1 : 0);
