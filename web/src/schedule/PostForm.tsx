@@ -13,19 +13,6 @@ const MAX_FILES = 10;
 const ZONE = getLocalTimeZone();
 const zoneName = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? ZONE;
 
-// The next few times worth offering, skipping any that have passed.
-function quickTimes() {
-  const at = (days: number, h: number, m: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() + days);
-    d.setHours(h, m, 0, 0);
-    return d;
-  };
-  return [["Today", at(0, 19, 30)], ["Tomorrow", at(1, 9, 0)], ["Tomorrow", at(1, 19, 30)]]
-    .filter(([, d]) => (d as Date).getTime() > Date.now() + 5 * 60_000)
-    .map(([day, d]) => ({ label: `${day}, ${timeOf((d as Date).toISOString())}`, iso: (d as Date).toISOString() }));
-}
-
 type Targets = Record<Platform, boolean>;
 /** A YouTube title from the caption, until someone writes their own. */
 const titleFrom = (caption: string) => caption.split("\n").find((l) => l.trim())?.replace(/[<>]/g, "").replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, "").trim().slice(0, 100) ?? "";
@@ -50,6 +37,8 @@ interface Props {
   wasScheduled: boolean;
   uploads: boolean;
   channel: Channel | null;
+  /** The next free posting times. */
+  slots: Date[];
   onConnect: () => void;
   /** `remove` has the saved halves for platforms that were unticked. */
   save: (posts: Partial<Post>[], remove: string[], asDraft: boolean) => Promise<boolean>;
@@ -58,7 +47,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function PostForm({ start, wasScheduled, uploads, channel, onConnect, save, remove, discardFiles, onClose }: Props) {
+export function PostForm({ start, wasScheduled, uploads, channel, slots, onConnect, save, remove, discardFiles, onClose }: Props) {
   const { data, confirm } = useStore();
   const [d, setD] = useState(start);
   const editing = Object.keys(start.ids).length > 0;
@@ -256,7 +245,7 @@ export function PostForm({ start, wasScheduled, uploads, channel, onConnect, sav
 
             <section aria-label="When" className="flex flex-col gap-3">
               <DateTimePicker label={`Post at (${zoneName})`} value={d.at ? fromDate(new Date(d.at), ZONE) : null} minValue={nowIn(ZONE)} onChange={(v) => set({ at: v ? v.toDate().toISOString() : null })} />
-              <div className="flex flex-wrap gap-2">{quickTimes().map((t) => <Button key={t.iso} size="xs" variant="secondary" onPress={() => set({ at: t.iso })}>{t.label}</Button>)}</div>
+              <div className="flex flex-wrap gap-2">{slots.map((t) => <Button key={t.getTime()} size="xs" variant="secondary" onPress={() => set({ at: t.toISOString() })}>{t.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}, {timeOf(t.toISOString())}</Button>)}</div>
             </section>
 
             {to.youtube && (

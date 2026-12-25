@@ -168,6 +168,11 @@ reset();
 await tap("7", "GET:allPosts");
 checkQ("tap on all-posts opener delivers message", sent()[0]?.body.message.text === "General stuff");
 
+checkQ("posting times start at 9:00 and 19:30", (await store.getSettings("999")).postingTimes.join() === "09:00,19:30");
+await store.saveSettings("999", { postingTimes: ["21:15", "08:00", "08:00", "25:00", "x"] });
+checkQ("posting times are cleaned and sorted", (await store.getSettings("999")).postingTimes.join() === "08:00,21:15");
+await store.saveSettings("999", { postingTimes: [] });
+checkQ("an empty list keeps the old posting times", (await store.getSettings("999")).postingTimes.join() === "08:00,21:15");
 await store.saveSettings("999", { paused: true });
 reset();
 await comment({ id: "c23", text: "pdf", from: { id: "7" }, media: { id: "m10" } });

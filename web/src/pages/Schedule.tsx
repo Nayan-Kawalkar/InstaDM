@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RiAddLine, RiCalendarScheduleLine, RiDeleteBinLine, RiEditLine, RiFlashlightLine, RiMore2Fill, RiSendPlaneLine } from "@remixicon/react";
+import { RiAddLine, RiAlertLine, RiCalendarScheduleLine, RiFlashlightLine } from "@remixicon/react";
 import { api, errorText } from "../api";
 import { Count, Cover, PageHeader } from "../components/common";
 import { useStore } from "../store";
 import { Month } from "../schedule/Month";
+import { Week } from "../schedule/Week";
+import { PostingTimes } from "../schedule/PostingTimes";
+import { PostMenu, editable, type PostActions } from "../schedule/PostMenu";
+import { fills, freeSlots, slotOn } from "../schedule/slots";
 import { PostForm } from "../schedule/PostForm";
 import { ConnectYouTube } from "../schedule/YouTube";
 import { Thumb } from "../schedule/Thumb";
 import { PlatformChip } from "../schedule/PlatformChip";
-import { PLATFORM, bundleFile, bundleName, bundleTime, bundles, isOpen, isWaiting, isYouTube, platformOf, timeOf, toDraft, typeName, type Bundle, type Post, type PostDraft, type ScheduleData } from "../schedule/types";
-import { Alert, Badge, Button, Card, EmptyState, Menu, MenuItem, MenuSeparator, MenuTrigger, Segmented, Skeleton, toast } from "../ui";
+import { PLATFORM, bundleFile, bundleName, bundleTime, bundles, isOpen, isWaiting, isYouTube, platformOf, timeOf, toDraft, typeName, type Bundle, type PostDraft, type ScheduleData } from "../schedule/types";
+import { Alert, Badge, Button, Card, EmptyState, Segmented, Skeleton, toast } from "../ui";
 
 type Tab = "upcoming" | "draft" | "published" | "failed";
 // A failed half needs attention first, then whatever is still to come.
@@ -30,14 +34,15 @@ function dayName(ms: number) {
 }
 
 export default function Schedule() {
-  const { data, reload, confirm, loadMedia, composing, compose } = useStore();
+  const { data, change, reload, confirm, loadMedia, composing, compose } = useStore();
   const account = data.accountId;
   const [info, setInfo] = useState<ScheduleData | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("upcoming");
-  const [view, setView] = useState<"list" | "month">("list");
+  const [view, setView] = useState<"week" | "list" | "month">("week");
   const [form, setForm] = useState<{ start: PostDraft; wasScheduled: boolean; from?: Bundle } | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [timing, setTiming] = useState(false);
   const published = useRef<number | null>(null);
 
   const show = useCallback((next: ScheduleData) => {
@@ -93,9 +98,23 @@ export default function Schedule() {
       if (await send({ action: "publishNow", ids: list.map((p) => p.id) }, "Posting now")) setTab("upcoming");
     }
   }
-  const openNew = (day?: Date) => {
-    const at = day && new Date(day.getFullYear(), day.getMonth(), day.getDate(), 19, 30);
+  const times = data.settings.postingTimes;
+  const openNew = (at: Date | undefined = freeSlots(times, bundles(info?.posts ?? []), 1)[0]) => {
     setForm({ wasScheduled: false, start: { ids: {}, done: [], kind: "post", files: [], caption: "", shareToFeed: true, automationId: null, at: at && at.getTime() > Date.now() ? at.toISOString() : null } });
+  };
+  // A day in the month view: its first free posting time, or its last one.
+  const openDay = (day: Date) => {
+    const slots = times.map((t) => slotOn(day, t)).filter((s) => s.getTime() > Date.now());
+    openNew(slots.find((s) => !posts.some((b) => fills(b, s))) ?? slots.at(-1) ?? new Date(Date.now() + HOUR));
+  };
+  const move = (b: Bundle, at: Date) => {
+    const iso = at.toISOString(), draft = b[0].status === "draft";
+    // An unfinished draft needs its form first, already set to that time.
+    if (draft && (!bundleFile(b) || b.some((p) => isYouTube(p) && !p.title))) return setForm({ from: b, wasScheduled: false, start: { ...toDraft(b), at: iso } });
+    const before = info, day = dayName(at.getTime());
+    // Show it in its new place at once; put it back if that's refused.
+    setInfo((x) => x && { ...x, posts: x.posts.map((p) => (b.some((q) => q.id === p.id) ? { ...p, at: iso, status: "scheduled" as const } : p)) });
+    void send({ action: "save", posts: b.map((p) => ({ ...p, at: iso, draft: false })) }, `${draft ? "Scheduled for" : "Moved to"} ${/^To/.test(day) ? day.toLowerCase() : day} at ${timeOf(iso)}`).then((ok) => { if (!ok) setInfo(before); });
   };
   const open = (b: Bundle) => {
     if (b.some(isOpen)) return setForm({ from: b, wasScheduled: b.some((p) => p.status === "scheduled"), start: toDraft(b) });
@@ -120,6 +139,7 @@ export default function Schedule() {
     const key = bundleTime(b) ? dayName(bundleTime(b)) : "No date yet";
     days.set(key, [...(days.get(key) ?? []), b]);
   }
+  const actions: PostActions = { onOpen: open, onNow: (b) => void postNow(b), onRemove: (b) => void remove(b) };
   const timerLate = info && (!info.lastTick || Date.now() - Date.parse(info.lastTick) > HOUR);
 
   return (
@@ -144,21 +164,23 @@ export default function Schedule() {
               <div className="max-w-full overflow-x-auto">
                 <Segmented label="Show" value={tab} onChange={setTab} options={([["upcoming", "Upcoming"], ["draft", "Drafts"], ["published", "Posted"], ["failed", "Failed"]] as const).filter(([id]) => id !== "failed" || tab === "failed" || inTab(id).length > 0).map(([id, label]) => ({ id, label: <>{label}<Count>{inTab(id).length}</Count></> }))} />
               </div>
+            ) : inTab("failed").length > 0 ? (
+              <Button size="sm" variant="secondary" leadingIcon={RiAlertLine} onPress={() => { setView("list"); setTab("failed"); }}>{inTab("failed").length === 1 ? "1 post failed" : `${inTab("failed").length} posts failed`}</Button>
             ) : <span />}
-            <div className="hidden md:block"><Segmented label="View" value={view} onChange={setView} options={[{ id: "list", label: "List" }, { id: "month", label: "Calendar" }]} /></div>
+            <Segmented label="View" value={view} onChange={setView} options={[{ id: "week", label: "Week" }, { id: "month", label: "Month" }, { id: "list", label: "List" }]} />
           </div>
-          {view === "month" ? <Month posts={posts} onOpen={open} onNew={openNew} /> : rows.length ? (
+          {view === "week" ? <Week posts={posts} times={times} onNew={openNew} onMove={move} onTimes={() => setTiming(true)} {...actions} /> : view === "month" ? <div className="max-md:overflow-x-auto"><div className="max-md:min-w-2xl"><Month posts={posts} onOpen={open} onNew={openDay} /></div></div> : rows.length ? (
             [...days].map(([day, list]) => (
               <section key={day} className="flex flex-col gap-2">
                 <h2 className="font-display text-lg font-semibold">{day}</h2>
-                <Card><ul className="divide-y">{list.map((b) => <Row key={b[0].id} b={b} onOpen={() => open(b)} onNow={() => postNow(b)} onRemove={() => remove(b)} />)}</ul></Card>
+                <Card><ul className="divide-y">{list.map((b) => <Row key={b[0].id} b={b} {...actions} />)}</ul></Card>
               </section>
             ))
           ) : <EmptyState icon={RiCalendarScheduleLine} title={EMPTY[tab][0]} description={EMPTY[tab][1]} actions={tab === "upcoming" && <Button onPress={() => openNew()}>Schedule a post</Button>} />}
         </>
       )}
       {form && info && (
-        <PostForm start={form.start} wasScheduled={form.wasScheduled} uploads={info.uploads} channel={info.youtube.channel} onConnect={() => setConnecting(true)} onClose={() => setForm(null)}
+        <PostForm start={form.start} wasScheduled={form.wasScheduled} uploads={info.uploads} channel={info.youtube.channel} slots={freeSlots(times, posts, 3)} onConnect={() => setConnecting(true)} onClose={() => setForm(null)}
           save={async (list, gone, draft) => {
             const ok = await send({ action: "save", posts: list.map((d) => ({ ...d, draft })), remove: gone }, draft ? "Draft saved" : list.length > 1 ? "Scheduled for Instagram and YouTube" : "Post scheduled");
             if (ok) setTab(draft ? "draft" : "upcoming");
@@ -167,18 +189,19 @@ export default function Schedule() {
           remove={async () => Boolean(form.from && (await remove(form.from)))}
           discardFiles={(urls) => void api("/api/schedule", { body: { account, action: "discardFiles", urls } }).catch(() => {})} />
       )}
+      {timing && <PostingTimes times={times} save={(postingTimes) => change({ action: "saveSettings", settings: { postingTimes } }, "Posting times saved")} onClose={() => setTiming(false)} />}
       {connecting && info && <ConnectYouTube accountId={info.accountId} name={data.account.ok ? "@" + data.account.username : "this account"} ready={info.youtube.ready} onClose={() => setConnecting(false)} />}
     </>
   );
 }
 
-function Row({ b, onOpen, onNow, onRemove }: { b: Bundle; onOpen: () => void; onNow: () => void; onRemove: () => void }) {
+function Row({ b, ...actions }: PostActions & { b: Bundle }) {
+  const { onOpen, onNow } = actions;
   const { data, media } = useStore();
   const ig = b.find((p) => !isYouTube(p));
   const auto = ig?.automationId && data.automations.find((a) => a.id === ig.automationId);
   const name = bundleName(b), time = bundleTime(b);
-  const due = (p: Post) => p.status === "scheduled" && Date.parse(p.at!) <= Date.now();
-  const open = b.filter((p) => isOpen(p) && !due(p));
+  const open = editable(b);
   const failed = open.some((p) => p.status === "failed");
   const finished = b.every((p) => p.status === "published");
   const cover = finished && ig && media.items.find((m) => m.id === ig.mediaId);
@@ -195,18 +218,8 @@ function Row({ b, onOpen, onNow, onRemove }: { b: Bundle; onOpen: () => void; on
         </div>
       </div>
       <div className="ms-auto flex items-center gap-1">
-        {failed ? <Button size="sm" variant="secondary" onPress={onNow}>Try again</Button> : open.length > 0 && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={onOpen}>Edit</Button>}
-        {b.some((p) => p.status !== "publishing") && (
-          <MenuTrigger>
-            <Button size="sm" iconOnly variant="tertiary" leadingIcon={RiMore2Fill} aria-label={`More actions for ${name}`} />
-            <Menu onAction={(k) => (k === "edit" ? onOpen() : k === "now" ? onNow() : onRemove())}>
-              {failed && <MenuItem id="edit" icon={RiEditLine}>Edit</MenuItem>}
-              {!failed && open.length > 0 && <MenuItem id="now" icon={RiSendPlaneLine}>Post now</MenuItem>}
-              {open.length > 0 && <MenuSeparator />}
-              <MenuItem id="delete" icon={RiDeleteBinLine} danger>{finished ? "Remove from list" : "Delete"}</MenuItem>
-            </Menu>
-          </MenuTrigger>
-        )}
+        {failed ? <Button size="sm" variant="secondary" onPress={() => onNow(b)}>Try again</Button> : open.length > 0 && <Button size="sm" variant="secondary" aria-label={`Edit ${name}`} onPress={() => onOpen(b)}>Edit</Button>}
+        <PostMenu b={b} {...actions} />
       </div>
       {b.filter((p) => p.error).map((p) => <p key={p.id} className={`basis-full text-sm wrap-anywhere ${p.status === "failed" ? "text-bad" : "text-fg-2"}`}>{PLATFORM[platformOf(p)]}: {p.status === "failed" ? p.error : `trying again. ${p.error}`}</p>)}
     </li>

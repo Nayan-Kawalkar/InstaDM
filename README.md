@@ -35,7 +35,7 @@ insta-comment-bot/
 
 Open your Vercel URL (e.g. `https://instadm-psi.vercel.app`) and log in to manage everything without touching code:
 
-- **Schedule**: plan a post once and it goes out on Instagram and YouTube.
+- **Schedule**: plan a post once and it goes out on Instagram and YouTube. The week board shows what goes out at each of your posting times (change them with **Posting times**). Click a free slot to fill it, or drag a post to another time.
 - **Instagram**: your reels and posts with views, likes, comments, shares and saves, what goes out next, and an auto-DM button on each. Posts without an auto-DM are left alone.
 - **YouTube**: your channel's videos with views, likes and comments, and whether each is public, scheduled or private.
 - **Automations**: per reel or for all posts (with exclusions), keywords or any comment, random public replies, opening DM + button, followers-only gate, and up to 10 resources sent as link buttons or text. Live phone preview while editing.
