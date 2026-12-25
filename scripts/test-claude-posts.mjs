@@ -155,12 +155,24 @@ check("web pages, scripts and nameless files are refused", (await Promise.all(["
   const kept = (await web({ action: "save", posts: copy(base.files) })).posts.filter((p) => p.status === "draft" && p.files[0]?.url === up);
   check("a posted one is copied to drafts, and stays posted", kept.length === 2 && kept[0].group === kept[1].group && kept[0].group !== group && (await left("ig1")).status === "published");
 
+  // covers
+  const media = await import("../api/media.js"), jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(900, 3)]);
+  const cover = (o = {}) => media.GET(new Request("http://x/api/media?cover=" + encodeURIComponent(key), { headers: { cookie }, ...o }));
+  const reads = async (k) => (await web({ coverOf: up, image: k.toString("base64"), width: 1080, height: 1920, seconds: 21 }, upload)).cover;
+  check("a page or script can't be kept as a cover", !(await reads(Buffer.from("<html>".repeat(50)))) && (await cover()).status === 404);
+  check("a small cover is kept, on every post with that video", (await reads(jpg)) === true && (await store.getPosts("999")).filter((p) => p.files.some((f) => f.url === up)).every((p) => p.files[0].cover === true && p.files[0].width === 1080 && p.files[0].seconds === 20));
+  const shown = await cover();
+  check("browsers keep it, and only signed-in people see it", shown.status === 200 && /immutable/.test(shown.headers.get("cache-control")) && Buffer.from(await shown.arrayBuffer()).equals(jpg) && (await cover({ headers: {} })).status === 401);
+  check("another brand can't add one", !(await web({ account: gym, coverOf: up, image: jpg.toString("base64") }, upload)).cover);
+  const moved = (await web({ action: "save", posts: (await store.getPosts("999")).filter((p) => kept.some((k) => k.id === p.id)).map((p) => ({ ...p, draft: true, caption: "Changed" })) })).posts.filter((p) => kept.some((k) => k.id === p.id));
+  check("it stays when the post is changed", moved.length === 2 && moved.every((p) => p.files[0].cover === true));
+
   const old = { publishedAt: later(-30) };
   for (const id of ["ig1", "yt1"]) await store.putPost("999", { ...(await left(id)), ...old });
   await (await import("../lib/posts.js")).tick();
-  check("the day-after cleaning leaves a file that a draft still needs", (await left("ig1")).filesGone && !deleted.includes(key));
+  check("the day-after cleaning leaves a file that a draft still needs", (await left("ig1")).filesGone && !deleted.includes(key) && !deleted.includes(key + ".cover.jpg"));
   await web({ action: "delete", ids: kept.map((p) => p.id) });
-  check("and it goes with the draft", deleted.includes(key));
+  check("and it goes with the draft, cover too", deleted.includes(key) && deleted.includes(key + ".cover.jpg"));
   check("a deleted file can't be scheduled again by accident", /deleted a day after/.test((await web({ action: "save", posts: copy(base.files, { at: later(9), draft: false }) })).error));
 
   const back = (await again()).files;

@@ -96,6 +96,8 @@ Set up once:
 
 How it works: Vercel checks every 15 minutes for posts due soon, has Instagram prepare them, and a queued message publishes each one at its time. If that message fails, the next check catches up. Temporary errors are retried; anything else is shown under **Failed** with the reason. A post missed by more than a day isn't sent.
 
+To save Backblaze's daily download allowance, lists and previews show a small cover picture (about 20 KB, kept by the browser). A video is only downloaded when you press Play, and when it's posted. Covers are made while a file uploads; for files from Google Drive or Claude, a small part of the video is read once.
+
 Limits: photos are converted to JPEG with white borders if they're too tall or wide; reels 3 s to 15 min and 300 MB; story videos 60 s and 100 MB; 20 files per carousel. Music from Instagram's library, collaborators and filters can't be added this way. Backblaze B2 is free up to 10 GB.
 
 ## YouTube

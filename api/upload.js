@@ -1,4 +1,4 @@
-// Gets files into the account's own folder in our file storage, in three ways.
+// Gets files into the account's own folder in our file storage, in three ways, with their covers.
 // (One function for all: Vercel's free plan allows 12 per deployment.)
 //
 // 1. POST { account, url, use: "post" | "story" | "youtube" } copies a file from a
@@ -7,12 +7,14 @@
 //    to storage → { put, url }: send the file to `put` within the hour; `url` is its address.
 // 3. POST { account, again: [post ids] } gets back the files of a post that went out
 //    → { files }, empty if they're gone everywhere.
+// 4. POST { account, coverOf: url, image, seconds, width, height } keeps a small JPG (base64)
+//    of a stored file → { cover }. { account, allowReading: true } lets browsers make one.
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
 import { matchAccount } from "../lib/accounts.js";
 import { copyFromDrive, isDriveLink } from "../lib/drive.js";
 import { allowBrowsers, allowUpload, newKey, SETUP, uploadFolder, uploadsReady } from "../lib/files.js";
-import { filesAgain } from "../lib/posts.js";
+import { addCover, filesAgain } from "../lib/posts.js";
 
 const NAMES = { "image/jpeg": "photo.jpg", "video/mp4": "video.mp4", "video/quicktime": "video.mov" };
 const MAX = 500 * 1024 * 1024;
@@ -35,6 +37,8 @@ export async function POST(request) {
     const body = await request.json().catch(() => ({}));
     const acct = matchAccount(who.accounts, body.account);
     if (!acct) return json({ error: "Account not found" }, 404);
+    if (body.coverOf) return json({ cover: await addCover(acct, String(body.coverOf), body.image, body) });
+    if (body.allowReading) return json({ problem: uploadsReady() ? await allowBrowsers() : SETUP });
     if (body.again) return json({ files: await filesAgain(acct, [body.again].flat()) });
     if (body.url) return await importFromDrive(acct, body);
     if (!uploadsReady()) return json({ error: "File storage isn't connected yet. " + SETUP }, 409);

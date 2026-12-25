@@ -210,7 +210,7 @@ b2.denyCors = true; const denied = await upload("5551"); b2.denyCors = false;
 check("a limited key still gets its upload, with a hint in case it fails", denied.status === 200 && /all buckets/.test(denied.hint), denied);
 b2.cors = [{ corsRuleName: "downloads", allowedOrigins: ["https"], allowedOperations: ["b2_download_file_by_name", "s3_get", "s3_head"], maxAgeSeconds: 3600 }];
 const given = await upload("5551"); await upload("5551");
-check("browser uploads are switched on once, keeping the bucket's other rules", !given.hint && b2.corsSet === 1 && b2.cors.length === 2 && b2.cors[0].corsRuleName === "downloads" && b2.cors[1].allowedOperations.join() === "s3_put", b2.cors);
+check("browser uploads are switched on once, keeping the bucket's other rules", !given.hint && b2.corsSet === 1 && b2.cors.length === 2 && b2.cors[0].corsRuleName === "downloads" && b2.cors[1].allowedOperations.join() === "s3_put,s3_get", b2.cors);
 const may = new URL(given.put);
 check("an upload permission covers one file, type and size, in the account's own folder", given.url.startsWith(ADDRESS + "posts/5551/") && /\/[0-9a-f]{18}\/video\.mp4$/.test(given.url) && may.searchParams.get("X-Amz-SignedHeaders") === "content-length;content-type;host" && !given.put.includes("b2-secret"));
 check("other accounts, file types and huge files are refused", (await upload("999")).status === 404 && (await upload("5551", "text/html")).status === 400 && (await upload("5551", "video/mp4", 501 * 1024 * 1024)).status === 400 && (await upload("5551", "video/mp4", null)).status === 400);

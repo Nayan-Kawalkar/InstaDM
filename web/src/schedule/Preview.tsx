@@ -1,5 +1,5 @@
 // How a post will look in the Instagram and YouTube apps, before it goes out.
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ToggleButton } from "react-aria-components";
 import {
   RiArrowLeftSLine, RiArrowRightSLine, RiBookmarkFill, RiBookmarkLine, RiChat3Line, RiHeart3Fill, RiHeart3Line, RiImageLine, RiLoopLeftLine, RiMessage2Line, RiMoreFill,
@@ -8,7 +8,7 @@ import {
 import { Preview as Chat } from "../components/Preview";
 import { useStore } from "../store";
 import type { Automation } from "../types";
-import { viewable } from "./Thumb";
+import { coverOf, makeCover, viewable } from "./covers";
 import { timeOf, typeName, type Channel, type Platform, type PostDraft, type PostFile } from "./types";
 import { Avatar, Segmented, cx } from "../ui";
 
@@ -52,9 +52,13 @@ function Toggle({ label, on, onChange, icons: [Off, On], className, text, color 
 /** Something the app shows here that has nothing to try. */
 const Still = ({ icon: Icon, text }: { icon: RemixiconComponentType; text?: string }) => <span aria-hidden className="flex flex-col items-center gap-0.5"><Icon className="size-6" />{text && <span className="text-xs">{text}</span>}</span>;
 
-/** The photo or video itself. Videos play on a click, and a double click likes it. */
+/** The photo or video itself. A video is only downloaded when it's played, and a double click likes it. */
 function Media({ file, fill, onLike, lower = false }: { file?: PostFile; fill: boolean; onLike?: () => void; /** Keeps the sound button clear of a header. */ lower?: boolean }) {
   const video = useRef<HTMLVideoElement>(null);
+  const [, redraw] = useState(0);
+  const cover = file && coverOf(file);
+  // Another file starts with its cover again; a new one's cover may still be on its way.
+  useEffect(() => { if (file && !cover) void makeCover(file).then(() => redraw((n) => n + 1), () => {}); }, [file?.url, cover]);
   const [playing, setPlaying] = useState(false);
   const [sound, setSound] = useState(false);
   const fit = cx("absolute inset-0 size-full", fill ? "object-cover" : "object-contain");
@@ -62,7 +66,7 @@ function Media({ file, fill, onLike, lower = false }: { file?: PostFile; fill: b
   if (file.type === "image") return <img src={viewable(file.url)} alt="Your photo" referrerPolicy="no-referrer" className={fit} onDoubleClick={onLike} />;
   return (
     <>
-      <video ref={video} src={`${viewable(file.url)}#t=0.1`} preload="metadata" loop playsInline muted={!sound} className={fit} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+      <video ref={video} key={file.url} src={viewable(file.url)} poster={cover} preload="none" playsInline muted={!sound} className={fit} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
       <button type="button" aria-label={playing ? "Pause the video" : "Play the video"} onDoubleClick={onLike} onClick={() => { const v = video.current; if (v?.paused) void v.play().catch(() => {}); else v?.pause(); }}
         className="absolute inset-0 grid cursor-pointer place-items-center outline-none focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white">
         {!playing && <span className="grid size-14 place-items-center rounded-full bg-black/45 text-white"><RiPlayFill aria-hidden className="size-7" /></span>}

@@ -30,14 +30,11 @@ export function PostCard({ b, dragging, onDrag, ...actions }: Props) {
   const name = bundleName(b), time = bundleTime(b), state = stateOf(b), movable = canMove(b);
   const where = b.map((p) => PLATFORM[platformOf(p)]).join(" and ");
   const type = ig ? typeName(ig) : "";
-  const video = (e: { currentTarget: HTMLElement }) => e.currentTarget.querySelector("video");
   return (
     <article draggable={movable} onDragEnd={() => onDrag(null)}
       onDragStart={(e: DragEvent) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", name); onDrag(b); }}
       className={cx("group relative flex min-w-0 flex-col gap-2 transition-opacity", movable && "lg:cursor-grab", dragging && "opacity-40")}>
       <button type="button" onClick={() => actions.onOpen(b)} aria-label={`${where}${time ? ` at ${timeOf(new Date(time).toISOString())}` : ""}: ${name.slice(0, 80)}`}
-        onMouseEnter={(e) => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) void video(e)?.play().catch(() => {}); }}
-        onMouseLeave={(e) => { const v = video(e); if (v) { v.pause(); v.currentTime = 0.1; } }}
         className={cx("relative block w-full cursor-[inherit] overflow-hidden rounded-lg max-lg:cursor-pointer", nativeRing)}>
         {cover ? <Cover media={cover} className="aspect-[4/5] w-full lg:aspect-[9/16]" /> : <Thumb file={bundleFile(b) ?? (finished ? { url: "", type: "video" } : undefined)} className="aspect-[4/5] w-full lg:aspect-[9/16]" />}
         <span aria-hidden className="absolute start-2 bottom-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-1 text-white">

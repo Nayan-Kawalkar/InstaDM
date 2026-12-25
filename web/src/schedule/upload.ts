@@ -1,5 +1,6 @@
 // Gets a photo or video ready for Instagram and uploads it.
 import { api } from "../api";
+import { keepHere, look, saveCover, type Look } from "./covers";
 import type { PostFile } from "./types";
 
 const MB = 1024 * 1024;
@@ -40,28 +41,11 @@ async function photo(file: File, story: boolean): Promise<Blob> {
   return out;
 }
 
-/** A photo's or video's size in pixels, and a video's length. Empty if this browser can't read it. */
-export const measure = (url: string, type: PostFile["type"]) =>
-  new Promise<Partial<PostFile>>((done) => {
-    const timer = setTimeout(() => done({}), 20_000);
-    const end = (facts: Partial<PostFile>) => { clearTimeout(timer); done(facts); };
-    if (type === "image") {
-      const img = new Image();
-      img.onload = () => end({ width: img.naturalWidth, height: img.naturalHeight });
-      img.onerror = () => end({});
-      img.src = url;
-      return;
-    }
-    const v = document.createElement("video");
-    v.preload = "metadata";
-    v.onloadedmetadata = () => end({ ...(Number.isFinite(v.duration) && { seconds: v.duration }), ...(v.videoWidth && { width: v.videoWidth, height: v.videoHeight }) });
-    v.onerror = () => end({}); // Instagram may still be able to read it
-    v.src = url;
-  });
-async function measureFile(file: Blob, type: PostFile["type"]) {
+async function lookAt(file: Blob, type: PostFile["type"]): Promise<Look> {
   const url = URL.createObjectURL(file);
   try {
-    return { size: file.size, ...(await measure(url, type)) };
+    const { facts, image } = await look(url, type);
+    return { facts: { size: file.size, ...facts }, image };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -71,10 +55,10 @@ async function checkVideo(file: File, use: Use) {
   const [size, length] = { story: [100, 60], post: [300, 900], youtube: [500, Infinity] }[use];
   if (!/\.(mp4|mov|m4v)$/i.test(file.name) && !["video/mp4", "video/quicktime"].includes(file.type)) throw new FileProblem(`${file.name}: use an MP4 or MOV video.`);
   if (file.size > size * MB) throw new FileProblem(`${file.name} is ${Math.round(file.size / MB)} MB. The limit is ${size} MB.`);
-  const facts = await measureFile(file, "video"), s = facts.seconds;
+  const seen = await lookAt(file, "video"), s = seen.facts.seconds;
   if (use !== "youtube" && s !== undefined && s < 3) throw new FileProblem(`${file.name}: videos must be at least 3 seconds long.`);
   if (s !== undefined && s > length + 1) throw new FileProblem(`${file.name}: ${use === "story" ? "story videos can be up to 60 seconds" : "videos can be up to 15 minutes"}.`);
-  return facts;
+  return seen;
 }
 
 /** Sends the file straight to storage. (fetch can't report upload progress.) */
@@ -102,5 +86,7 @@ export async function uploadFile(file: File, accountId: string, use: Use, onProg
   const type = !video ? "image/jpeg" : mov ? "video/quicktime" : "video/mp4";
   const to = await api<{ put: string; url: string; hint?: string }>("/api/upload", { body: { account: accountId, contentType: type, size: body.size } });
   await send(to.put, body, type, onProgress, signal, to.hint);
-  return { url: to.url, type: video ? "video" : "image", ...(checked ?? (await measureFile(body, "image"))) };
+  const seen = checked ?? (await lookAt(body, "image"));
+  keepHere(to.url, body, seen.image);
+  return { url: to.url, type: video ? "video" : "image", ...seen.facts, ...((await saveCover(accountId, to.url, seen)) && { cover: true }) };
 }

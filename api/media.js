@@ -3,9 +3,10 @@
 // Also opens stored files, by sending the visitor on to a short-lived link:
 //   /files/<account>/<random>/<name>  a resource from an auto-DM, for anyone with the link
 //   ?file=posts/<account>/…           a photo or video waiting to be posted, signed-in only
+//   ?cover=posts/<account>/…          its small picture, which browsers keep
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
-import { resourceFolder, signedLink, uploadFolder, uploadsReady } from "../lib/files.js";
+import { readCover, resourceFolder, signedLink, uploadFolder, uploadsReady } from "../lib/files.js";
 import { getMedia } from "../lib/instagram.js";
 import { matchAccount } from "../lib/accounts.js";
 import { getVideos } from "../lib/youtube.js";
@@ -22,8 +23,14 @@ export async function GET(request) {
 
     const who = await access(request);
     if (!who) return unauthorized();
+    const mine = (key) => uploadsReady() && !key.includes("..") && who.accounts.some((a) => key.startsWith(uploadFolder(a.id)));
+    const cover = q.get("cover");
+    if (cover) {
+      const image = mine(cover) && (await readCover(cover));
+      return image ? new Response(image, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=31536000, immutable" } }) : notFound();
+    }
     const file = q.get("file");
-    if (file) return uploadsReady() && !file.includes("..") && who.accounts.some((a) => file.startsWith(uploadFolder(a.id))) ? await goTo(file, "private, max-age=1800") : notFound();
+    if (file) return mine(file) ? await goTo(file, "private, max-age=1800") : notFound();
 
     const after = q.get("after") ?? undefined;
     const acct = matchAccount(who.accounts, q.get("account"));

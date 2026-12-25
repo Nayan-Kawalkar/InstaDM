@@ -6,8 +6,9 @@ import { brandLabel, duration, forSaving, withWords } from "../lib";
 import { useStore } from "../store";
 import { PostAutoDm, autoDmProblems, newAutoDm, type AutoDmMode } from "./PostAutoDm";
 import { Preview } from "./Preview";
-import { Thumb, viewable } from "./Thumb";
-import { FileProblem, measure, uploadFile, type Use } from "./upload";
+import { factsOf } from "./covers";
+import { Thumb } from "./Thumb";
+import { FileProblem, uploadFile, type Use } from "./upload";
 import type { Automation } from "../types";
 import { PLATFORM, timeOf, type Channel, type Platform, type Post, type PostDraft, type PostFile } from "./types";
 import { DateTimePicker } from "../ui/date";
@@ -81,7 +82,7 @@ export function PostForm({ start, wasScheduled, again, uploads, channel, slots, 
   const d: PostDraft = { ...draft, files: draft.files.map((f) => ({ ...facts[f.url], ...f })) };
   const unknown = d.files.filter((f) => !f.width && !facts[f.url]).map((f) => f.url).join(" ");
   useEffect(() => {
-    for (const f of draft.files) if (unknown.split(" ").includes(f.url)) void measure(viewable(f.url), f.type).then((x) => setFacts((all) => ({ ...all, [f.url]: x })));
+    for (const f of draft.files) if (unknown.split(" ").includes(f.url)) void factsOf(f).then((x) => setFacts((all) => ({ ...all, [f.url]: x })));
   }, [unknown]);
   const brand = data.accounts.find((a) => a.id === data.accountId);
   const hasInstagram = brand?.instagram !== false;

@@ -2,6 +2,8 @@ export interface PostFile {
   url: string; type: "image" | "video";
   /** Bytes, seconds and pixels, when known. */
   size?: number; seconds?: number; width?: number; height?: number;
+  /** A small picture of it is stored too. */
+  cover?: boolean;
 }
 export type PostStatus = "draft" | "scheduled" | "publishing" | "published" | "failed";
 
