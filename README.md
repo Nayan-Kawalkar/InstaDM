@@ -63,7 +63,9 @@ A **brand** is one Instagram account and one YouTube channel about the same topi
 
 To make one (dashboard → **Brands → New brand**), give it a name and colour, then:
 1. **YouTube → Connect:** sign in with the Google account that has the channel.
-2. **Instagram → Connect:** paste its access token. The account must be Professional, with **Connected tools → Allow access to messages** on. In your Meta app, add it under **App roles** as an Instagram Tester and accept the invite in Instagram. Then API setup → **Add account** → log in as that account → turn on its webhook subscription → **Generate token**.
+2. **Instagram → Connect:** log in and choose **Allow** (set up once, see below), or paste an access token. The account must be Professional, with **Connected tools → Allow access to messages** on. In your Meta app, add it under **App roles** as an Instagram Tester and accept the invite in Instagram. For a token: API setup → **Add account** → log in as that account → turn on its webhook subscription → **Generate token**.
+
+**Setting up the Instagram login (once, for all brands).** In your Meta app: **Instagram → API setup with Instagram login → Set up Instagram business login**, and add the redirect address `https://YOUR-SITE/api/accounts`. In Vercel add `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` (the Instagram app ID and secret from that page), then redeploy. The webhook still has to be set up once in the Meta app; the login then switches on events for each account. Accounts you own or manage only need to be added to the app. For other people's accounts, Meta requires App Review (Advanced Access) and a Live app.
 
 A brand works with only one of the two connected. An Instagram account can be in one brand only.
 
@@ -182,7 +184,7 @@ Button titles: max 20 characters. Texts: max 640 characters.
 - After the person taps a button or messages you, the bot has 24 hours to message them — that's what the follow prompt / resource use.
 - The follow check uses Instagram's `is_user_follow_business` field. If that check ever errors, `sendResourceIfFollowCheckFails` in `config.js` decides whether to still send the resource (default: yes).
 - If Instagram rejects the button for some reason, the bot falls back to a text DM asking them to reply with the keyword — which triggers the same flow.
-- **Tokens expire every 60 days.** Generate a new one in the Meta app and paste it in the dashboard → **Brands**.
+- **Tokens last 60 days.** InstaDM renews the ones connected in **Brands** by itself every week (not tokens that start with `EAA`, or the one in `IG_ACCESS_TOKEN`). If a renewal keeps failing, choose **Reconnect** on the brand's card.
   Set a calendar reminder for every ~50 days.
 - The bot ignores your own comments, replies-to-comments and its own messages, so it won't loop. DMs that don't contain a keyword are left alone for you to answer.
 - Don't make DMs spammy — Instagram can restrict accounts that send lots of identical messages.

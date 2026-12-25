@@ -5,18 +5,17 @@
 import { json, unauthorized } from "../lib/auth.js";
 import { access } from "../lib/logins.js";
 import { matchAccount } from "../lib/accounts.js";
-import { connect, disconnect, endCookie, signInUrl, startCookie, startedFor, youtubeReady } from "../lib/youtube.js";
-
-const go = (to, cookie) => new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store", "Set-Cookie": cookie } });
+import { addressOf, redirectTo } from "../lib/signin.js";
+import { connect, disconnect, signInUrl, youtubeReady, youtubeSignIn } from "../lib/youtube.js";
 
 export async function GET(request) {
   const url = new URL(request.url);
-  const here = `${url.hostname === "localhost" ? "http" : "https"}://${url.host}/api/youtube`;
+  const here = addressOf(url, "/api/youtube");
   const q = url.searchParams;
   if (q.has("state")) {
-    const back = (result) => go(`/?youtube=${result}#accounts`, endCookie);
+    const back = (result) => redirectTo(`/?youtube=${result}#accounts`, youtubeSignIn.end);
     try {
-      const acctId = startedFor(request, q.get("state"));
+      const acctId = youtubeSignIn.startedFor(request, q.get("state"));
       if (!acctId) return back("expired");
       if (!q.get("code")) return back("cancelled");
       return back((await connect(acctId, q.get("code"), here)) ?? "connected");
@@ -31,8 +30,8 @@ export async function GET(request) {
     const acct = matchAccount(who.accounts, q.get("account"));
     if (!acct) return json({ error: "Account not found" }, 404);
     if (!youtubeReady()) return json({ error: "Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first" }, 409);
-    const { state, cookie } = startCookie(acct.id);
-    return go(signInUrl(here, state), cookie);
+    const { state, cookie } = youtubeSignIn.start(acct.id);
+    return redirectTo(signInUrl(here, state), cookie);
   } catch (e) {
     return json({ error: e.message }, 500);
   }

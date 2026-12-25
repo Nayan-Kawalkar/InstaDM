@@ -23,7 +23,7 @@ export async function GET() {
       ok: true,
       configured: {
         verifyToken: Boolean(e.VERIFY_TOKEN),
-        appSecret: Boolean(e.APP_SECRET),
+        appSecret: Boolean(e.APP_SECRET || e.INSTAGRAM_APP_SECRET),
         accessToken: Boolean(e.IG_ACCESS_TOKEN),
         igUserId: Boolean(e.IG_USER_ID),
         dashboardPassword: Boolean(e.DASHBOARD_PASSWORD),

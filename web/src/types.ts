@@ -64,5 +64,6 @@ export interface AccountsData {
   accounts: ManagedAccount[];
   unknown: { id: string; lastSeen: string }[];
   youtubeReady: boolean;
+  instagramReady: boolean;
   claude: { active: boolean; lastUsed?: string | null } | null;
 }

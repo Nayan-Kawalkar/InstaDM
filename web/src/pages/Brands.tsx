@@ -3,11 +3,12 @@ import { RiAddLine, RiDeleteBinLine, RiEditLine, RiInstagramLine, RiMore2Fill, R
 import { api, errorText } from "../api";
 import { BRAND_COLORS, BrandMark } from "../components/Brand";
 import { PageHeader } from "../components/common";
+import { ConnectInstagram, showInstagramResult } from "../components/ConnectInstagram";
 import { brandLabel, handle, plural, timeAgo } from "../lib";
 import { useStore } from "../store";
 import { ConnectYouTube, takeSignInResult } from "../schedule/YouTube";
 import type { AccountsData, ManagedAccount } from "../types";
-import { Alert, Badge, Button, Card, CardHeader, CodeBlock, CopyButton, Disclosure, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, PasswordField, Skeleton, Status, cx, toast } from "../ui";
+import { Alert, Badge, Button, Card, CardHeader, CodeBlock, CopyButton, EmptyState, Input, Menu, MenuItem, MenuTrigger, Modal, Skeleton, Status, cx, toast } from "../ui";
 
 type Send = <T>(body: { action: string } & Record<string, unknown>) => Promise<(AccountsData & T) | null>;
 type Dialog = { kind: "brand"; brand?: ManagedAccount } | { kind: "instagram"; brand?: ManagedAccount; id?: string } | { kind: "youtube" | "login" | "claude"; brand: ManagedAccount };
@@ -26,6 +27,7 @@ export function Brands() {
   const close = () => setDialog(null);
 
   useEffect(() => {
+    showInstagramResult();
     const r = takeSignInResult();
     if (r?.ok) toast.success("YouTube connected", { description: "You can now schedule videos for it." });
     else if (r) toast.error("YouTube isn't connected", { description: r.error });
@@ -121,7 +123,7 @@ export function Brands() {
                     </div>
                     <ul className="divide-y border-t px-5">
                       <Line icon={RiInstagramLine} label="Instagram" value={!b.instagram ? "Not connected" : !b.hasToken ? `${handle(b)} needs a new token`.trim() : handle(b) || `Account …${b.id.slice(-4)}`} bad={b.instagram && !b.hasToken}
-                        action={<Button size="xs" variant={b.instagram ? "tertiary" : "secondary"} aria-label={b.instagram ? `Update ${name}'s Instagram token` : `Connect Instagram to ${name}`} onPress={() => setDialog({ kind: "instagram", brand: b })}>{b.instagram ? "Update token" : "Connect"}</Button>} />
+                        action={<Button size="xs" variant={b.instagram ? "tertiary" : "secondary"} aria-label={b.instagram ? `Reconnect ${name}'s Instagram` : `Connect Instagram to ${name}`} onPress={() => setDialog({ kind: "instagram", brand: b })}>{b.instagram ? "Reconnect" : "Connect"}</Button>} />
                       <Line icon={RiYoutubeLine} label="YouTube" value={b.youtube ? b.youtube.title : "Not connected"} note={twin ? `Also used by ${brandLabel(twin)}` : undefined}
                         action={b.youtube ? <Button size="xs" variant="tertiary" aria-label={`Disconnect YouTube from ${name}`} onPress={() => disconnectYouTube(b)}>Disconnect</Button> : <Button size="xs" variant="secondary" aria-label={`Connect YouTube to ${name}`} onPress={() => setDialog({ kind: "youtube", brand: b })}>Connect</Button>} />
                       {owner && <Line icon={RiUserLine} label="Own login" value={b.hasLogin ? "On, opens only this brand" : "Off"}
@@ -156,7 +158,7 @@ export function Brands() {
       {dialog?.kind === "youtube" && <ConnectYouTube accountId={dialog.brand.id} name={brandLabel(dialog.brand)} ready={Boolean(info?.youtubeReady)} onClose={close} />}
       {dialog?.kind === "login" && <LoginDialog account={dialog.brand} onClose={close} send={send} />}
       {dialog?.kind === "claude" && <ClaudeDialog brand={dialog.brand} onClose={close} send={send} />}
-      {dialog?.kind === "instagram" && <InstagramDialog brand={dialog.brand} id={dialog.id ?? ""} onClose={close} />}
+      {dialog?.kind === "instagram" && <ConnectInstagram brand={dialog.brand} id={dialog.id ?? ""} ready={Boolean(info?.instagramReady)} onClose={close} />}
     </>
   );
 }
@@ -282,48 +284,6 @@ function LoginDialog({ account, onClose, send }: { account: ManagedAccount; onCl
         ) : (
           <p className="text-base text-fg-2">{account.hasLogin ? "This brand has a login. A new password replaces the old one and logs out anyone using it." : "InstaDM makes a strong password for you to share. You can change it or turn it off at any time."}</p>
         )}
-    </Modal>
-  );
-}
-
-function InstagramDialog({ brand, id: startId, onClose }: { brand?: ManagedAccount; id: string; onClose: () => void }) {
-  const { switchAccount } = useStore();
-  const [token, setToken] = useState("");
-  const [id, setId] = useState(startId);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      const r = await api<{ added: { id: string; username?: string } }>("/api/accounts", { body: { action: "add", token, id, brand: brand?.id } });
-      toast.success(`${r.added.username ? "@" + r.added.username : "Account"} saved`);
-      onClose();
-      switchAccount(r.added.id);
-    } catch (err) {
-      setError(errorText(err));
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal wide onClose={onClose} title={brand ? `${brand.instagram ? "New Instagram token" : "Connect Instagram"} for ${brandLabel(brand)}` : "Connect with a token"} description="Paste the access token from your Meta app. The account is recognised automatically."
-        footer={<><Button variant="secondary" onPress={onClose}>Cancel</Button><Button type="submit" form="account-form" isPending={busy}>Save</Button></>}>
-        <form id="account-form" method="post" onSubmit={save} className="flex flex-col gap-4">
-          {error && <Alert tone="danger" title="Couldn't connect Instagram" announce="assertive">{error}</Alert>}
-          <PasswordField label="Access token" name="token" autoComplete="off" placeholder="IGAA… or EAA…" isRequired autoFocus value={token} onChange={setToken} />
-          {!brand?.instagram && <Input label="Account ID" name="accountId" inputMode="numeric" autoComplete="off" placeholder="1784…" hint="The long number under the username in Meta's token window. Only needed if InstaDM asks for it." value={id} onChange={setId} />}
-          <Disclosure title="Where do I get the token?">
-            <ol className="flex list-decimal flex-col gap-2 ps-5 text-fg-2">
-              <li>Make sure the account is Professional (Creator or Business).</li>
-              <li>In your Meta app, open App roles and add it as an Instagram Tester. Its owner accepts in Instagram under Settings → Website permissions.</li>
-              <li>On the Instagram API setup page, choose Add account, log in as that account and allow everything, including publishing content (for scheduled posts) and insights (for views, shares and saves).</li>
-              <li>Choose Generate token, then paste the token and the number here.</li>
-            </ol>
-          </Disclosure>
-        </form>
     </Modal>
   );
 }

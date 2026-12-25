@@ -5,6 +5,8 @@ import { getAccounts, matchAccount, publicAccount, removeAccount, saveAccount, s
 import { identifyToken } from "../lib/instagram.js";
 import { getAutomations, getDaily, getPosts, getSettings, getUnknownAccounts, storageConfigured } from "../lib/store.js";
 import { disconnect, getChannel, youtubeReady } from "../lib/youtube.js";
+import { connectInstagram, instagramReady, instagramSignIn, instagramUrl, PATH } from "../lib/instagram-login.js";
+import { addressOf, redirectTo } from "../lib/signin.js";
 import { claudeKeyInfo, createClaudeKey, revokeClaudeKey } from "../lib/claude-key.js";
 
 async function overview({ owner, accounts }) {
@@ -22,14 +24,38 @@ async function overview({ owner, accounts }) {
     // Other accounts and the Claude key (which opens every account) are the owner's business.
     unknown: owner ? (await getUnknownAccounts()).filter((u) => !accounts.some((a) => a.ig === u.id)) : [],
     youtubeReady: youtubeReady(),
+    instagramReady: instagramReady(),
     claude: owner ? await claudeKeyInfo() : null,
   };
 }
 
+// GET                     → the brands
+// GET ?instagram=BRAND_ID → sends the browser to Instagram to log in
+// GET ?code=…&state=…     → Instagram sends the browser back here
 export async function GET(request) {
+  const url = new URL(request.url), q = url.searchParams, here = addressOf(url, PATH);
+  if (q.has("state")) {
+    const back = (result) => redirectTo(`/?instagram=${result}#accounts`, instagramSignIn.end);
+    try {
+      const brandId = instagramSignIn.startedFor(request, q.get("state"));
+      if (!brandId) return back("expired");
+      return back(q.get("code") ? await connectInstagram(brandId, q.get("code"), here) : "cancelled");
+    } catch (e) {
+      console.error("Instagram login:", e);
+      return back("error"); // our side, e.g. storage or a timeout
+    }
+  }
   try {
     const who = await access(request);
     if (!who) return unauthorized();
+    if (q.has("instagram")) {
+      const brand = who.accounts.find((a) => a.id === q.get("instagram"));
+      if (!brand) return json({ error: "Brand not found" }, 404);
+      if (!instagramReady()) return json({ error: "Set INSTAGRAM_APP_ID and INSTAGRAM_APP_SECRET first" }, 409);
+      if (process.env.VERCEL && !storageConfigured()) return json({ error: "Connect storage first, or this won't be saved." }, 409);
+      const { state, cookie } = instagramSignIn.start(brand.id);
+      return redirectTo(instagramUrl(here, state), cookie);
+    }
     return json(await overview(who));
   } catch (e) {
     return json({ error: e.message }, 500);
